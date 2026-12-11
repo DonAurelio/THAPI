@@ -102,6 +102,10 @@ data_DATA = \
 	thapi_version \
 	optparse_thapi.rb
 
+# Pure-Python module (import thapi) to call thapi_start()/thapi_stop() from Python.
+thapipythondir = $(pkgdatadir)/python
+dist_thapipython_DATA = thapi.py
+
 CLEANFILES = \
 	thapi_version \
 	optparse_thapi.rb \

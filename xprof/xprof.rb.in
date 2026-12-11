@@ -759,7 +759,7 @@ module LocalMaster
     exec("lttng add-context    --userspace --session=#{lttng_session_uuid} --channel=#{channel_name} -t vpid -t vtid")
 
     # Enable backend events
-    (backends + %w[metadata toggle]).each do |name|
+    (backends + %w[metadata] + (OPTIONS[:'toggle-on'] ? %w[toggle] : [])).each do |name|
       send("enable_events_#{name}", channel_name,
            tracing_mode: OPTIONS[:'tracing-mode'],
            profiling: OPTIONS[:profile])
@@ -963,6 +963,10 @@ def all_env_tracers(usr_binary)
   # With the default (3s) timeout, ranks that lose the registration race give up
   # and run untraced. Block until registration completes instead.
   h['LTTNG_UST_REGISTER_TIMEOUT'] = -1
+
+  # thapi_start()/thapi_stop() live in libThapi.so. Load it into every tracee
+  # before main() so the toggle tracepoints are registered in time.
+  h[%w[LD_PRELOAD prepend]] << File.join(LIBDIR, 'libThapi.so') if OPTIONS[:'toggle-on']
 
   # Customization
   if OPTIONS[:'backend-names'].include?('ze')
