@@ -167,6 +167,7 @@ PKG_PROG_PKG_CONFIG
 AC_CONFIG_FILES([
 	Makefile
 	xprof/Makefile
+	iprof/Makefile
 	utils/Makefile
 	sampling/Makefile
 	backends/opencl/Makefile

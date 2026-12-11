@@ -1,0 +1,34 @@
+# The CLI front end of iprof. Installed in $(datadir) (next to xprof.rb), which
+# the iprof wrapper already puts on the Ruby $LOAD_PATH.
+IPROF_LIB = \
+	iprof.rb \
+	iprof/cli.rb \
+	iprof/completion.rb \
+	iprof/completion/bash.rb \
+	iprof/completion/engine.rb \
+	iprof/completion/zsh.rb \
+	iprof/env.rb \
+	iprof/executor.rb \
+	iprof/features/general.rb \
+	iprof/features/reports.rb \
+	iprof/features/traces.rb \
+	iprof/features/tracing.rb \
+	iprof/help.rb \
+	iprof/parser.rb \
+	iprof/plan.rb \
+	iprof/resolver.rb \
+	iprof/spec.rb \
+	iprof/targets.rb \
+	iprof/types.rb
+
+EXTRA_DIST = lib
+
+install-data-local:
+	@for f in $(IPROF_LIB); do \
+	  $(MKDIR_P) "$(DESTDIR)$(datadir)/`dirname $$f`"; \
+	  $(INSTALL_DATA) "$(srcdir)/lib/$$f" "$(DESTDIR)$(datadir)/$$f"; \
+	done
+
+uninstall-local:
+	@for f in $(IPROF_LIB); do rm -f "$(DESTDIR)$(datadir)/$$f"; done
+	-@rmdir "$(DESTDIR)$(datadir)/iprof/completion" "$(DESTDIR)$(datadir)/iprof/features" "$(DESTDIR)$(datadir)/iprof" 2>/dev/null
