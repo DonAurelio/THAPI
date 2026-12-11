@@ -11,7 +11,7 @@
 module Iprof
   VERSION = '0.1.0-prototype-e'
   ISSUES = 'https://github.com/argonne-lcf/THAPI/issues'
-  BACKENDS = %w[mpi omp cl ze cuda hip cxi itt].freeze
+  BACKENDS = %w[mpi omp cl ze cuda hip cxi itt pytorch].freeze
   MODES = %w[minimal default full].freeze
   SAMPLERS = %w[heartbeat ze cxi].freeze
   SAMPLING_PERIOD_MS = 100 # default period; NOTE: confirm against THAPI's own default
