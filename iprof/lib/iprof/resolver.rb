@@ -13,14 +13,37 @@ module Iprof
       @plan = plan
     end
 
-    def opt(key) = req.opts[key]
-    def given?(key) = req.opts.key?(key)
-    def main = plan.main
-    def add(op, **args) = plan.add(op, **args)
-    def warn(msg) = plan.warnings << msg
-    def note(msg) = plan.notes << msg
-    def fail!(msg) = raise(UsageError, msg)
-    def stamp = @stamp ||= env.now.strftime('%Y-%m-%d_%H-%M-%S')
+    def opt(key)
+      req.opts[key]
+    end
+
+    def given?(key)
+      req.opts.key?(key)
+    end
+
+    def main
+      plan.main
+    end
+
+    def add(op, **args)
+      plan.add(op, **args)
+    end
+
+    def warn(msg)
+      plan.warnings << msg
+    end
+
+    def note(msg)
+      plan.notes << msg
+    end
+
+    def fail!(msg)
+      raise(UsageError, msg)
+    end
+
+    def stamp
+      @stamp ||= env.now.strftime('%Y-%m-%d_%H-%M-%S')
+    end
 
     # Destination of a report: unset (not asked), a bare flag (DATETIME.name, never overwritten), or the given name.
     def dest(key, default_name, unset)
@@ -52,7 +75,9 @@ module Iprof
       plan
     end
 
-    def main_op(mode) = { profile: :profile, analyze: :analyze, list: :list_traces }.fetch(mode)
+    def main_op(mode)
+      { profile: :profile, analyze: :analyze, list: :list_traces }.fetch(mode)
+    end
 
     def main_args(targets, env)
       case targets.mode

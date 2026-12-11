@@ -19,9 +19,17 @@ module Iprof
       args
     end
 
-    def main = @actions.first&.last
-    def ops = @actions.map(&:first)
-    def find(op) = @actions.find { |o, _| o == op }&.last
+    def main
+      @actions.first&.last
+    end
+
+    def ops
+      @actions.map(&:first)
+    end
+
+    def find(op)
+      @actions.find { |o, _| o == op }&.last
+    end
 
     # For --dry-run.
     def lines

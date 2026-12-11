@@ -5,8 +5,13 @@ module Iprof
   # scope: :profile | :analyze | :both. advanced: listed under "Advanced options" in --help.
   Opt = Struct.new(:key, :short, :long, :arg, :kind, :type, :scope, :advanced, :group, :help, :feature,
                    keyword_init: true) do
-    def flag? = kind == :flag
-    def takes_value? = kind != :flag
+    def flag?
+      kind == :flag
+    end
+
+    def takes_value?
+      kind != :flag
+    end
 
     def spelling
       name = short ? "-#{short}, --#{long}" : "--#{long}"
@@ -34,8 +39,13 @@ module Iprof
                           advanced: advanced, group: group, help: help, feature: name)
     end
 
-    def rule(&block) = @rules << block
-    def plan(&block) = @plans << block
+    def rule(&block)
+      @rules << block
+    end
+
+    def plan(&block)
+      @plans << block
+    end
   end
 
   # The registry of features. Everything else (parser, help, completion) reads it.
@@ -52,10 +62,21 @@ module Iprof
         @options = nil
       end
 
-      def options = (@options ||= @features.flat_map(&:options))
-      def by_long = options.to_h { |o| [o.long, o] }
-      def by_key = options.to_h { |o| [o.key, o] }
-      def by_short = options.select(&:short).to_h { |o| [o.short, o] }
+      def options
+        (@options ||= @features.flat_map(&:options))
+      end
+
+      def by_long
+        options.to_h { |o| [o.long, o] }
+      end
+
+      def by_key
+        options.to_h { |o| [o.key, o] }
+      end
+
+      def by_short
+        options.select(&:short).to_h { |o| [o.short, o] }
+      end
     end
   end
 end

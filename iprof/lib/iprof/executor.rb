@@ -19,9 +19,17 @@ module Iprof
       code
     end
 
-    def do_profile(**args) = show(:profile, args)
-    def do_analyze(**args) = show(:analyze, args)
-    def do_save_trace(**args) = show(:save_trace, args)
+    def do_profile(**args)
+      show(:profile, args)
+    end
+
+    def do_analyze(**args)
+      show(:analyze, args)
+    end
+
+    def do_save_trace(**args)
+      show(:save_trace, args)
+    end
 
     def do_list_traces(traces:)
       traces.each { |p| @out.puts p }
@@ -33,7 +41,9 @@ module Iprof
       @err.puts "Summary saved to #{args[:dest]}" unless args[:dest] == '-'
     end
 
-    def do_timeline(**args) = show(:timeline, args)
+    def do_timeline(**args)
+      show(:timeline, args)
+    end
 
     private
 

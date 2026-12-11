@@ -8,7 +8,9 @@ module Iprof
   # targets: everything after the options (program and its arguments, or trace folders)
   # forced: `--` was given. bare: the optional-value option typed right before the first target.
   Request = Struct.new(:opts, :targets, :forced, :bare, keyword_init: true) do
-    def given?(key) = opts.key?(key)
+    def given?(key)
+      opts.key?(key)
+    end
   end
 
   # Long names are looked up exactly (no abbreviations).

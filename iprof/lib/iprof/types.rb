@@ -8,13 +8,23 @@ module Iprof
   # :files, :dirs or :none. nospace? says that the candidate is not the end of the word (comma lists).
   module Types
     class Base
-      def parse(text) = text
-      def complete(_prefix, _env) = :none
-      def nospace? = false
+      def parse(text)
+        text
+      end
+
+      def complete(_prefix, _env)
+        :none
+      end
+
+      def nospace?
+        false
+      end
     end
 
     class Enum < Base
-      def initialize(values) = @values = values
+      def initialize(values)
+        @values = values
+      end
 
       def parse(text)
         return text if @values.include?(text)
@@ -22,16 +32,25 @@ module Iprof
         raise UsageError, "'#{text}' is not valid (use #{@values.join(', ')})"
       end
 
-      def complete(prefix, _env) = @values.select { |v| v.start_with?(prefix) }
+      def complete(prefix, _env)
+        @values.select { |v| v.start_with?(prefix) }
+      end
     end
 
     class YesNo < Enum
-      def initialize = super(%w[yes no])
-      def parse(text) = super == 'yes'
+      def initialize
+        super(%w[yes no])
+      end
+
+      def parse(text)
+        super == 'yes'
+      end
     end
 
     class Int < Base
-      def initialize(min: nil) = @min = min
+      def initialize(min: nil)
+        @min = min
+      end
 
       def parse(text)
         raise UsageError, "'#{text}' is not a number" unless text.match?(/\A-?\d+\z/)
@@ -49,16 +68,22 @@ module Iprof
         text
       end
 
-      def complete(_prefix, _env) = :files
+      def complete(_prefix, _env)
+        :files
+      end
     end
 
     class NewDir < OutFile
-      def complete(_prefix, _env) = :dirs
+      def complete(_prefix, _env)
+        :dirs
+      end
     end
 
     # Comma lists: complete only the last item, keep what was typed before it.
     class List < Base
-      def nospace? = true
+      def nospace?
+        true
+      end
 
       def complete(prefix, env)
         item = prefix.split(',', -1).last.to_s
@@ -75,7 +100,9 @@ module Iprof
 
       private
 
-      def items(_item, _env, _used) = []
+      def items(_item, _env, _used)
+        []
+      end
     end
 
     # ze,mpi:minimal  -- `all` is a wildcard; an item without a mode gets `default`.
