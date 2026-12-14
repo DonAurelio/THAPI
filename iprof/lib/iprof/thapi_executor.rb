@@ -7,15 +7,14 @@ module Iprof
   # A valid command line that the engine cannot do yet (see TODO.MD). Exit code 2.
   class NotImplementedYet < UsageError; end
 
-  # The seam with THAPI (phase 1). It turns the whole Plan into the option hash that the old
-  # parser of xprof.rb used to build, then runs the old engine once (xprof_run).
-  # Phase 2 replaces the hash with a Config object.
+  # The seam with THAPI. It turns the whole Plan into a Config, then runs the old engine
+  # once (xprof_run).
   class ThapiExecutor < Executor
     # Default summary level per backend (the defaults of the old --backends option).
     LEVELS = { 'mpi' => 3, 'omp' => 2, 'cl' => 1, 'ze' => 1, 'cuda' => 1,
                'hip' => 1, 'cxi' => 4, 'itt' => 5, 'pytorch' => 6 }.freeze
 
-    # engine: ->(options, argv) { exit_code }; replaced in tests.
+    # engine: ->(config, argv) { exit_code }; replaced in tests.
     def initialize(out: $stdout, err: $stderr, engine: nil)
       super(out: out, err: err)
       @engine = engine || method(:run_xprof)
@@ -24,15 +23,15 @@ module Iprof
     def run(plan)
       return super if plan.mode == :list # do_list_traces says it is not available yet
 
-      options, argv = translate(plan)
-      @engine.call(options, argv)
+      config, argv = translate(plan)
+      @engine.call(config, argv)
     end
 
     def do_list_traces(**)
       not_yet('--trace-list')
     end
 
-    # Plan -> [options, argv]
+    # Plan -> [Config, argv]
     #
     # What the old engine can do, by what is asked. A trace is kept only with --trace-save-*;
     # without it the engine removes its trace once the reports are done.
@@ -69,16 +68,16 @@ module Iprof
         # A saved trace goes through the same reports. With both, the summary needs the aggregated trace.
         not_yet('--summary together with --timeline on a saved trace') if summary && timeline
         options[:replay] = main[:traces].first
-        return [options, []]
+        return [Config.new(**options), []]
       end
 
-      options[:'summary-too'] = true if summary && timeline
-      options[:'trace-discard'] = true unless save
+      options[:summary_too] = true if summary && timeline
+      options[:trace_discard] = true unless save
       if save
         # With a timeline and a summary the aggregated trace is built after the interval one.
-        options[summary && timeline ? :'aggreg-output' : :'trace-output'] = save[:path]
+        options[summary && timeline ? :aggreg_output : :trace_output] = save[:path]
       end
-      [options, main[:program]]
+      [Config.new(**options), main[:program]]
     end
 
     private
@@ -90,21 +89,21 @@ module Iprof
 
       options = {
         backends: levels(names, summary ? summary[:backends_levels] : {}),
-        'backend-names': names,
-        'tracing-mode': modes.first,
-        'traced-ranks': Set.new(main[:ranks] || [-1]),
+        backend_names: names,
+        tracing_mode: modes.first,
+        traced_ranks: Set.new(main[:ranks] || [-1]),
         profile: main.fetch(:device_profiling, true),
         archive: false,
         debug: Logger::ERROR,
-        'max-name-size': 80
+        max_name_size: 80
       }
       return options unless summary
 
       options[:json] = true if summary[:json]
       options[:extended] = true if summary[:extended]
-      options[:'kernel-verbose'] = true if summary[:kernel_details]
-      options[:'max-name-size'] = summary[:name_width].zero? ? -1 : summary[:name_width]
-      options[:'analysis-output'] = summary[:dest] unless summary[:dest] == '-'
+      options[:kernel_verbose] = true if summary[:kernel_details]
+      options[:max_name_size] = summary[:name_width].zero? ? -1 : summary[:name_width]
+      options[:analysis_output] = summary[:dest] unless summary[:dest] == '-'
       options
     end
 
@@ -132,9 +131,9 @@ module Iprof
       raise NotImplementedYet, "#{what} is not implemented yet (see TODO.MD)"
     end
 
-    def run_xprof(options, argv)
+    def run_xprof(config, argv)
       require 'xprof'
-      xprof_run(options, argv)
+      xprof_run(config, argv)
     end
   end
 end

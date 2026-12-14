@@ -269,10 +269,10 @@ end
 #   | (_) | (_| (/_ |    |  (_|  |_ | |
 #
 
-def trace_bt_prefix
-  if OPTIONS.include?(:trace) || !OPTIONS[:analysis]
+def trace_bt_prefix(config)
+  if config.trace || !config.analysis
     { trace: '', bt: 'move' }
-  elsif OPTIONS.include?(:timeline)
+  elsif config.timeline
     { trace: '_interval', bt: 'to_interval' }
   else
     { trace: '_aggreg', bt: 'to_aggreg' }
@@ -302,10 +302,10 @@ def thapi_trace_home
   File.join(env_fetch_first('THAPI_HOME', 'HOME'), 'thapi-traces')
 end
 
-def thapi_trace_dir_tmp
-  return File.join(OPTIONS[:'trace-output'], Socket.gethostname) if OPTIONS[:'trace-output']
+def thapi_trace_dir_tmp(config)
+  return File.join(config.trace_output, Socket.gethostname) if config.trace_output
 
-  File.join(thapi_trace_home, "thapi#{trace_bt_prefix[:trace]}--#{MPITopo.job_id}",
+  File.join(thapi_trace_home, "thapi#{trace_bt_prefix(config)[:trace]}--#{MPITopo.job_id}",
             Socket.gethostname)
 end
 
@@ -313,10 +313,10 @@ def lttng_home_dir
   File.join('/', 'tmp', "lttng_home--#{MPITopo.job_id}")
 end
 
-def thapi_trace_dir_root
+def thapi_trace_dir_root(config)
   raise unless MPITopo.master?
 
-  return OPTIONS[:'trace-output'] if OPTIONS[:'trace-output']
+  return config.trace_output if config.trace_output
 
   @thapi_trace_dir_root ||= begin
     # Multiple thapi can run concurrently.
@@ -330,7 +330,7 @@ def thapi_trace_dir_root
     (0..).each do |i|
       prefix = i == 0 ? '' : "_#{i}"
       thapi_uuid = date + prefix
-      path = File.join(thapi_trace_home, "thapi#{trace_bt_prefix[:trace]}--#{thapi_uuid}")
+      path = File.join(thapi_trace_home, "thapi#{trace_bt_prefix(config)[:trace]}--#{thapi_uuid}")
       begin
         Dir.mkdir(path)
       rescue SystemCallError
@@ -480,16 +480,22 @@ class SamplingDaemon
 
   SAMPLING_DAEMON_PATH = "#{BINDIR}/thapi_sampling_daemon"
 
-  def self.active?
-    OPTIONS[:sample] && MPITopo.local_master?
+  def self.active?(config)
+    config.sample && MPITopo.local_master?
   end
 
-  def initialize(h = {})
+  def initialize(config, h = {})
+    @config = config
     return unless active?
     raise "No sampling_daemon binary found at #{SAMPLING_DAEMON_PATH}" unless File.exist?(SAMPLING_DAEMON_PATH)
 
     path_so = h.fetch('THAPI_SAMPLING_LIBRARIES', '').split(':')
     spawn(h, SAMPLING_DAEMON_PATH, *path_so, log: 'Initialize SamplingDaemon')
+  end
+
+  # DaemonClient calls `active?` on the instance.
+  def active?
+    self.class.active?(@config)
   end
 end
 
@@ -668,13 +674,13 @@ end
 module LocalMaster
   extend self
 
-  def setup(backends, env)
+  def setup(config, backends, env)
     raise unless MPITopo.local_master?
 
-    lttng_setup(backends)
-    sampling_daemon = SamplingDaemon.new(env)
+    lttng_setup(config, backends)
+    sampling_daemon = SamplingDaemon.new(config, env)
     begin
-      archive_pids = bt_analysis(backends) if OPTIONS[:archive]
+      archive_pids = bt_analysis(config, backends) if config.archive
     rescue StandardError
       sampling_daemon.finalize
       raise
@@ -682,25 +688,25 @@ module LocalMaster
     [sampling_daemon, archive_pids]
   end
 
-  def teardown(sampling_daemon, archive_pids)
+  def teardown(config, sampling_daemon, archive_pids)
     raise unless MPITopo.local_master?
 
     sampling_daemon.finalize
-    lttng_teardown_session
-    bt_wait_for_archive_processes(archive_pids) if OPTIONS[:archive]
+    lttng_teardown_session(config)
+    bt_wait_for_archive_processes(archive_pids) if config.archive
 
     lttng_kill_sessiond
   end
 
-  def bt_analysis(backends)
+  def bt_analysis(config, backends)
     raise unless MPITopo.local_master?
 
-    opts = [trace_bt_prefix[:bt]]
-    opts << "--output #{thapi_trace_dir_tmp}"
+    opts = [trace_bt_prefix(config)[:bt]]
+    opts << "--output #{thapi_trace_dir_tmp(config)}"
     opts << "--backends #{backends.join(',')}"
-    opts << '--no-discard-metadata' if trace_bt_prefix[:bt] == 'to_aggreg' && OPTIONS.include?(:'kernel-verbose')
+    opts << '--no-discard-metadata' if trace_bt_prefix(config)[:bt] == 'to_aggreg' && config.kernel_verbose
 
-    if OPTIONS[:archive]
+    if config.archive
       read_file = File.join(lttng_trace_dir_tmp, 'bt_archive_ready')
       opts << "--archive #{lttng_session_uuid} --archive-session-found-file-path=#{read_file}"
       cmd = "#{BINDIR}/babeltrace_thapi #{opts.join(' ')} -- #{lttng_trace_dir_tmp}"
@@ -719,11 +725,11 @@ module LocalMaster
       [pid_bt, pid_dirwatch]
     else
       exec("#{BINDIR}/babeltrace_thapi #{opts.join(' ')} -- #{lttng_trace_dir_tmp}")
-      if OPTIONS.include?(:timeline)
-        args = ['timeline', '--backends', OPTIONS[:backends].join(','),
-                '--output-path', File.join(thapi_trace_dir_tmp, "timeline_#{Socket.gethostname}.pftrace"),
+      if config.timeline
+        args = ['timeline', '--backends', config.backends.join(','),
+                '--output-path', File.join(thapi_trace_dir_tmp(config), "timeline_#{Socket.gethostname}.pftrace"),
                 '--output-offset', MPITopo.rank_offset]
-        exec("#{BINDIR}/babeltrace_thapi #{args.join(' ')}  #{thapi_trace_dir_tmp}")
+        exec("#{BINDIR}/babeltrace_thapi #{args.join(' ')}  #{thapi_trace_dir_tmp(config)}")
       end
 
       # /!\ If babeltrace moved the file the `lttng_trace_dir_tmp` no longer exist
@@ -735,7 +741,7 @@ module LocalMaster
 
   private
 
-  def lttng_setup(backends)
+  def lttng_setup(config, backends)
     # Spawning the sessiond Daemon will crash
     #   if LTTNG_HOME doesn't exist
     FileUtils.mkdir_p(lttng_home_dir)
@@ -752,35 +758,35 @@ module LocalMaster
     # Enable backend events
     (backends + ['metadata']).each do |name|
       send("enable_events_#{name}", channel_name,
-           tracing_mode: OPTIONS[:'tracing-mode'],
-           profiling: OPTIONS[:profile])
+           tracing_mode: config.tracing_mode,
+           profiling: config.profile)
     end
 
-    if SamplingDaemon.active?
+    if SamplingDaemon.active?(config)
       channel_name = 'non-blocking-channel'
       exec("lttng enable-channel --userspace --session=#{lttng_session_uuid} #{channel_name}")
       exec("lttng add-context    --userspace --session=#{lttng_session_uuid} --channel=#{channel_name} -t vpid -t vtid")
       exec("lttng enable-event   --userspace --session=#{lttng_session_uuid} --channel=#{channel_name} lttng_ust_sampling:*")
 
-      if OPTIONS[:'backend-names'].include?('ze')
+      if config.backend_names.include?('ze')
         exec("lttng enable-event  --userspace --session=#{lttng_session_uuid} --channel=#{channel_name} lttng_ust_ze_sampling:*")
       end
 
-      if OPTIONS[:'backend-names'].include?('cxi')
+      if config.backend_names.include?('cxi')
         exec("lttng enable-event  --userspace --session=#{lttng_session_uuid} --channel=#{channel_name} lttng_ust_cxi_sampling:*")
       end
 
     end
     # This is required to force the creation of an trace,
     # so that dirwatch doesn't complain about empty trace
-    if OPTIONS[:archive]
+    if config.archive
       exec("lttng enable-rotation --session=#{lttng_session_uuid} --size=#{LTTNG_ARCHIVE_SIZE} --timer=#{LTTNG_ARCHIVE_TIMER}")
     end
     exec("lttng start #{lttng_session_uuid}")
   end
 
-  def lttng_teardown_session
-    exec("lttng rotate #{lttng_session_uuid}") if OPTIONS[:archive]
+  def lttng_teardown_session(config)
+    exec("lttng rotate #{lttng_session_uuid}") if config.archive
     exec("lttng destroy #{lttng_session_uuid}")
   end
 
@@ -814,14 +820,14 @@ end
 module GlobalMaster
   extend self
 
-  def rename_folder
+  def rename_folder(config)
     raise unless MPITopo.master?
 
     # All process have put their file into `thapi_trace_dir_tmp/hostname`.
     # `thapi_trace_dir_tmp` is using the MPI_JOB_ID
     # Replace it with a better name, and update the root metadata.
 
-    thapi_trace_dir_tmp_root = File.dirname(thapi_trace_dir_tmp)
+    thapi_trace_dir_tmp_root = File.dirname(thapi_trace_dir_tmp(config))
     # Because of `traced-rank`, `MPITopo.master` may not have any trace available,
     # so find the first hostname who have a metadata
     FileUtils.cp(Dir.glob("#{thapi_trace_dir_tmp_root}/*/thapi_metadata.yaml").first,
@@ -832,20 +838,20 @@ module GlobalMaster
     #       FileUtils.rename(a,b) will move a as b, but may
     #         raise Invalid cross-device error.
     #       So we use `exec(mv -T a b)`, this have the added benefits of logging
-    exec("mv -T #{thapi_trace_dir_tmp_root} #{thapi_trace_dir_root}") unless OPTIONS[:'trace-output']
-    thapi_trace_dir_root
+    exec("mv -T #{thapi_trace_dir_tmp_root} #{thapi_trace_dir_root(config)}") unless config.trace_output
+    thapi_trace_dir_root(config)
   end
 
   # Merge the interval traces of all the hosts into one aggregated trace.
-  def aggregate(interval_folder, aggreg_folder)
+  def aggregate(config, interval_folder, aggreg_folder)
     raise unless MPITopo.master?
 
-    opts = ['to_aggreg', "--output #{aggreg_folder}", "--backends #{OPTIONS[:backends].join(',')}"]
-    opts << '--no-discard-metadata' if OPTIONS.include?(:'kernel-verbose')
+    opts = ['to_aggreg', "--output #{aggreg_folder}", "--backends #{config.backends.join(',')}"]
+    opts << '--no-discard-metadata' if config.kernel_verbose
     exec("#{BINDIR}/babeltrace_thapi #{opts.join(' ')} -- #{interval_folder}")
   end
 
-  def processing(folder, report: nil)
+  def processing(config, folder, report: nil)
     # The master run last step of babeltraces.
     # We generate the tally or aggregated the timelines, or generate the timeline in case of replay
     raise unless MPITopo.master?
@@ -853,10 +859,10 @@ module GlobalMaster
     LOGGER.info { "Postprocess #{folder}" }
 
     babeltrace_exe = "#{BINDIR}/babeltrace_thapi"
-    backends = OPTIONS[:backends].join(',')
+    backends = config.backends.join(',')
 
     # `report` lets the caller ask for the tally even if a timeline was requested too.
-    report ||= if OPTIONS.include?(:trace) then :trace elsif OPTIONS.include?(:timeline) then :timeline else :tally end
+    report ||= if config.trace then :trace elsif config.timeline then :timeline else :tally end
 
     if report == :trace
       cmdnames = [babeltrace_exe, 'trace', '--restrict', '--context', '--backends', backends, '--', folder]
@@ -866,27 +872,27 @@ module GlobalMaster
       # back to generating the timeline from the interval
       files = Dir[folder + '/*/timeline_*.pftrace']
       cmdnames = if files.empty?
-                   [babeltrace_exe, 'timeline', '--backends', backends, '--output-path', OPTIONS[:timeline], '--',
+                   [babeltrace_exe, 'timeline', '--backends', backends, '--output-path', config.timeline, '--',
                     folder]
                  else
-                   warn("THAPI: Perfetto trace location: #{OPTIONS[:timeline]}")
+                   warn("THAPI: Perfetto trace location: #{config.timeline}")
                    # String because `>` is not a real command, and cannot be passed to popen
-                   "cat #{files.join(' ')} > #{OPTIONS[:timeline]}"
+                   "cat #{files.join(' ')} > #{config.timeline}"
                  end
     else
       cmdnames = [babeltrace_exe, 'tally']
-      cmdnames << '--display_kernel_verbose' if OPTIONS.include?(:'kernel-verbose')
-      cmdnames << '--display_metadata' if OPTIONS.include?(:metadata)
-      cmdnames << '--display_name_max_size' << OPTIONS[:'max-name-size'].to_s
-      cmdnames << '--display_mode' << 'json' if OPTIONS.include?(:json)
+      cmdnames << '--display_kernel_verbose' if config.kernel_verbose
+      cmdnames << '--display_metadata' if config.metadata
+      cmdnames << '--display_name_max_size' << config.max_name_size.to_s
+      cmdnames << '--display_mode' << 'json' if config.json
       cmdnames << '--backends' << backends
-      cmdnames << '--display' << 'extended' if OPTIONS.include?(:extended)
+      cmdnames << '--display' << 'extended' if config.extended
       cmdnames += ['--', folder]
     end
 
     # Run cmdnames.
     LOGGER.with_info_block('Global Master Processing') do
-      exec_store_in_file(cmdnames, output_file: OPTIONS[:'analysis-output'])
+      exec_store_in_file(cmdnames, output_file: config.analysis_output)
     end
   end
 end
@@ -916,7 +922,7 @@ def get_pytorch_library_path
   lib
 end
 
-def all_env_tracers(usr_binary)
+def all_env_tracers(config, usr_binary)
   # Return the list of backends (used by local master to enable lttng events)
   # and the ENV used by any traced-ranks to preload THAPI tracers
 
@@ -929,7 +935,7 @@ def all_env_tracers(usr_binary)
                   %w[hip hip libamdhip64],
                   %w[mpi mpi libmpi]]
 
-  selected = backend_defs.select { |_, bt_name, _| OPTIONS[:'backend-names'].include?(bt_name) }
+  selected = backend_defs.select { |_, bt_name, _| config.backend_names.include?(bt_name) }
 
   # Collect requested backends that need a library lookup
   needed = selected.reject { |name, _, lib| env_fetch_first("LTTNG_UST_#{name.upcase}_#{lib.upcase}") }
@@ -952,7 +958,7 @@ def all_env_tracers(usr_binary)
     backends << bt_name
     h[%w[LD_LIBRARY_PATH prepend]] << File.join(PKGLIBDIR, name)
     h[%w[LD_PRELOAD prepend]] << File.join(PKGLIBDIR, name, libso)
-    h["LTTNG_UST_#{name.upcase}_PROFILE"] = 1 if OPTIONS[:profile]
+    h["LTTNG_UST_#{name.upcase}_PROFILE"] = 1 if config.profile
     h["LTTNG_UST_#{name.upcase}_VERBOSE"] = 1 if LOGGER.level <= Logger::DEBUG
   end
   # Only support blocking, so lttng doesn't drop messages
@@ -964,11 +970,11 @@ def all_env_tracers(usr_binary)
   h['LTTNG_UST_REGISTER_TIMEOUT'] = -1
 
   # Customization
-  if OPTIONS[:'backend-names'].include?('ze')
-    h['LTTNG_UST_ZE_PARANOID_DRIFT'] = 1 if OPTIONS[:profile]
+  if config.backend_names.include?('ze')
+    h['LTTNG_UST_ZE_PARANOID_DRIFT'] = 1 if config.profile
     # Walk pNext only on full.
-    h['LTTNG_UST_ZE_CHAINED_STRUCTS'] = 1 if OPTIONS[:'tracing-mode'] == 'full'
-    if SamplingDaemon.active?
+    h['LTTNG_UST_ZE_CHAINED_STRUCTS'] = 1 if config.tracing_mode == 'full'
+    if SamplingDaemon.active?(config)
       # The current only reliable way to use zes api
       #   is to call zesInit and set ZES_ENABLE_SYSMAN to 0
       h['ZES_ENABLE_SYSMAN'] = 0
@@ -977,25 +983,25 @@ def all_env_tracers(usr_binary)
     end
   end
 
-  if OPTIONS[:'backend-names'].include?('omp')
+  if config.backend_names.include?('omp')
     backends << 'omp'
     h['OMP_TOOL_LIBRARIES'] = File.join(LIBDIR, 'libTracerOMPT.so')
   end
 
-  if OPTIONS[:'backend-names'].include?('cxi')
+  if config.backend_names.include?('cxi')
     backends << 'cxi'
-    if SamplingDaemon.active?
+    if SamplingDaemon.active?(config)
       h['LTTNG_UST_CXI_SAMPLING_CXI'] = 1
       h['THAPI_SAMPLING_LIBRARIES'] << File.join(PKGLIBDIR, 'cxi', 'libCXISampling.so')
     end
   end
 
-  if OPTIONS[:'backend-names'].include?('itt')
+  if config.backend_names.include?('itt')
     backends << 'itt'
     h['INTEL_LIBITTNOTIFY64'] = File.join(LIBDIR, 'libittnotify.so')
   end
 
-  if OPTIONS[:'backend-names'].include?('pytorch')
+  if config.backend_names.include?('pytorch')
     get_pytorch_library_path&.then do |lib|
       backends << 'pytorch'
       h[%w[LD_LIBRARY_PATH prepend]] << lib
@@ -1004,7 +1010,7 @@ def all_env_tracers(usr_binary)
   end
 
   # Sample
-  if SamplingDaemon.active?
+  if SamplingDaemon.active?(config)
     LOGGER.debug('Sampling Enabled')
     h['LTTNG_UST_SAMPLING'] = 1
     h[%w[LD_LIBRARY_PATH prepend]] << File.join(PKGLIBDIR, 'sampling')
@@ -1016,7 +1022,7 @@ def all_env_tracers(usr_binary)
   # All the traced ranks, and only them, need the ENV
   # TODO: Only call whichlib64 for traced-ranks
   backends = [] unless MPITopo.local_master?
-  h = {} unless Set[-1, MPITopo.rank_id].intersect?(OPTIONS[:'traced-ranks'])
+  h = {} unless Set[-1, MPITopo.rank_id].intersect?(config.traced_ranks)
 
   LOGGER.info("Backends found: #{backends}")
   LOGGER.debug("User app env: #{h}")
@@ -1025,25 +1031,25 @@ def all_env_tracers(usr_binary)
 end
 
 # Handles tracing setup, execution, teardown, and optional post-processing.
-def all_trace_and_processing(usr_argv)
+def all_trace_and_processing(config, usr_argv)
   SyncDaemon.open do |syncd|
     # All local rank need to share the same LTTNG_HOME
     ENV['LTTNG_HOME'] = lttng_home_dir
-    backends, env = all_env_tracers(usr_argv.first || '')
-    sampling_daemon, archive_pids = LocalMaster.setup(backends, env) if MPITopo.local_master?
+    backends, env = all_env_tracers(config, usr_argv.first || '')
+    sampling_daemon, archive_pids = LocalMaster.setup(config, backends, env) if MPITopo.local_master?
     syncd.local_barrier('waiting_for_lttng_setup')
 
     begin
       launch_usr_bin(env, usr_argv)
     ensure
       syncd.local_barrier('waiting_for_application_ending')
-      LocalMaster.teardown(sampling_daemon, archive_pids) if MPITopo.local_master?
+      LocalMaster.teardown(config, sampling_daemon, archive_pids) if MPITopo.local_master?
     end
 
-    LocalMaster.bt_analysis(backends) if MPITopo.local_master? && !OPTIONS[:archive]
+    LocalMaster.bt_analysis(config, backends) if MPITopo.local_master? && !config.archive
   end
 
-  GlobalMaster.rename_folder if MPITopo.master?
+  GlobalMaster.rename_folder(config) if MPITopo.master?
 end
 
 #
@@ -1051,19 +1057,15 @@ end
 #   |_) _. ._ _ o ._   _    /  |   |
 #   |  (_| | _> | | | (_|   \_ |_ _|_
 #                      _|
-def last_trace_saved
-  Dir[File.join(thapi_trace_home, 'thapi*')].max_by { |f| File.mtime(f) }
-end
-
 # A timeline needs the interval trace and the summary the aggregated one. After the timeline, build
 # the aggregated trace from the interval one and print the summary. The interval trace is always
 # removed (unless it was asked for with `trace-output`, which is not allowed together with a summary).
 # Returns the aggregated folder.
-def xprof_summary_after_timeline(interval)
-  aggreg = OPTIONS[:'aggreg-output'] || interval.sub('thapi_interval--', 'thapi_aggreg--')
-  GlobalMaster.aggregate(interval, aggreg)
-  XprofExitCode.update(GlobalMaster.processing(aggreg, report: :tally), 'babeltrace_thapi')
-  FileUtils.rm_rf(interval) unless OPTIONS[:'trace-output']
+def xprof_summary_after_timeline(config, interval)
+  aggreg = config.aggreg_output || interval.sub('thapi_interval--', 'thapi_aggreg--')
+  GlobalMaster.aggregate(config, interval, aggreg)
+  XprofExitCode.update(GlobalMaster.processing(config, aggreg, report: :tally), 'babeltrace_thapi')
+  FileUtils.rm_rf(interval) unless config.trace_output
   aggreg
 end
 
@@ -1078,10 +1080,9 @@ def xprof_discard(folder)
 end
 
 # Entry point of the engine, called by the iprof CLI (Iprof::ThapiExecutor).
-# `options` is the hash that the executor builds; `argv` is the command to trace.
+# `config` is the Iprof::Config that the executor builds; `argv` is the command to trace.
 # Returns the exit code.
-def xprof_run(options, argv)
-  Object.const_set(:OPTIONS, options.freeze)
+def xprof_run(config, argv)
 
   if (launcher = %w[mpirun mpiexec].find { |b| argv.include?(b) })
     warn(<<~EOF
@@ -1098,21 +1099,21 @@ def xprof_run(options, argv)
   end
 
   # Setup Logger
-  LOGGER.level = OPTIONS[:debug]
-  LOGGER.debug(OPTIONS)
+  LOGGER.level = config.debug
+  LOGGER.debug(config.to_h)
 
   # Right now, `replay` means no tracing.
   # But we don't have a way of disabling post-processing
-  folder = OPTIONS.include?(:replay) ? OPTIONS[:replay] || last_trace_saved : all_trace_and_processing(argv)
+  folder = config.replay || all_trace_and_processing(config, argv)
 
   if MPITopo.master?
-    keep = !OPTIONS[:'trace-discard']
-    warn("THAPI: Trace location: #{folder}") if keep && !OPTIONS[:'summary-too']
-    if OPTIONS[:analysis]
-      XprofExitCode.update(GlobalMaster.processing(folder), 'babeltrace_thapi')
+    keep = !config.trace_discard
+    warn("THAPI: Trace location: #{folder}") if keep && !config.summary_too
+    if config.analysis
+      XprofExitCode.update(GlobalMaster.processing(config, folder), 'babeltrace_thapi')
       # `summary-too`: the summary was asked for together with the timeline.
-      if OPTIONS[:'summary-too']
-        folder = xprof_summary_after_timeline(folder)
+      if config.summary_too
+        folder = xprof_summary_after_timeline(config, folder)
         warn("THAPI: Trace location: #{folder}") if keep
       end
     end

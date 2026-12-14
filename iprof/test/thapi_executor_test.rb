@@ -11,17 +11,17 @@ class ThapiExecutorTest < Minitest::Test
   end
 
   # Runs the CLI with the real executor and a fake engine.
-  # Returns [options, command, result]; options and command are nil if the engine was not called.
+  # Returns [config, command, result]; config and command are nil if the engine was not called.
   def go(*argv, env: FakeEnv.new)
     got = nil
-    executor = Iprof::ThapiExecutor.new(engine: ->(options, command) { got = [options, command]; 0 })
+    executor = Iprof::ThapiExecutor.new(engine: ->(config, command) { got = [config, command]; 0 })
     result = cli(*argv, env: env, executor: executor)
     [got&.first, got&.last, result]
   end
 
   def refused(argv, fragment, env: FakeEnv.new)
-    options, _command, r = go(*argv, env: env)
-    assert_nil options, "engine ran for: #{argv.join(' ')}"
+    config, _command, r = go(*argv, env: env)
+    assert_nil config, "engine ran for: #{argv.join(' ')}"
     assert_equal 2, r.code, argv.join(' ')
     assert_includes r.err, 'not implemented yet (see TODO.MD)'
     assert_includes r.err, fragment
@@ -30,149 +30,149 @@ class ThapiExecutorTest < Minitest::Test
   # --- what a plain run gives
 
   def test_default_run_is_a_summary_and_nothing_is_kept
-    options, command, r = go('app', 'a1')
+    config, command, r = go('app', 'a1')
     assert_equal 0, r.code
     assert_equal %w[app a1], command
-    assert options[:analysis]
-    assert options[:'trace-discard']
-    refute options.key?(:timeline)
-    refute options.key?(:'summary-too')
-    refute options.key?(:'analysis-output')
-    refute options.key?(:'trace-output')
-    assert_equal 'default', options[:'tracing-mode']
-    assert_equal Set[-1], options[:'traced-ranks']
-    assert_equal true, options[:profile]
-    assert_equal 80, options[:'max-name-size']
-    assert_equal Logger::ERROR, options[:debug]
+    assert config.analysis
+    assert config.trace_discard
+    assert_nil config.timeline
+    refute config.summary_too
+    assert_nil config.analysis_output
+    assert_nil config.trace_output
+    assert_equal 'default', config.tracing_mode
+    assert_equal Set[-1], config.traced_ranks
+    assert_equal true, config.profile
+    assert_equal 80, config.max_name_size
+    assert_equal Logger::ERROR, config.debug
   end
 
   def test_every_backend_with_its_default_level
-    options, = go('app')
-    assert_equal %w[mpi:3 omp:2 cl:1 ze:1 cuda:1 hip:1 cxi:4 itt:5 pytorch:6], options[:backends]
-    assert_equal %w[mpi omp cl ze cuda hip cxi itt pytorch], options[:'backend-names']
+    config, = go('app')
+    assert_equal %w[mpi:3 omp:2 cl:1 ze:1 cuda:1 hip:1 cxi:4 itt:5 pytorch:6], config.backends
+    assert_equal %w[mpi omp cl ze cuda hip cxi itt pytorch], config.backend_names
   end
 
   def test_dry_run_does_not_call_the_engine
-    options, _command, r = go('-n', 'app')
-    assert_nil options
+    config, _command, r = go('-n', 'app')
+    assert_nil config
     assert_equal 0, r.code
   end
 
-  # --- summary options
+  # --- summary config
 
   def test_summary_options
-    options, = go('--summary-json', '--summary-extended', '--summary-kernel-details',
+    config, = go('--summary-json', '--summary-extended', '--summary-kernel-details',
                   '--summary-name-width', '0', '--summary=out.json', 'app')
-    assert options[:json]
-    assert options[:extended]
-    assert options[:'kernel-verbose']
-    assert_equal(-1, options[:'max-name-size'])
-    assert_equal 'out.json', options[:'analysis-output']
+    assert config.json
+    assert config.extended
+    assert config.kernel_verbose
+    assert_equal(-1, config.max_name_size)
+    assert_equal 'out.json', config.analysis_output
   end
 
   def test_summary_name_width
-    options, = go('--summary-name-width', '40', 'app')
-    assert_equal 40, options[:'max-name-size']
+    config, = go('--summary-name-width', '40', 'app')
+    assert_equal 40, config.max_name_size
   end
 
   def test_levels_all_then_specific_then_default
-    options, = go('--summary-backends-levels', 'all:2,ze:1', '--tracing-backends', 'ze,pytorch,cl', 'app')
+    config, = go('--summary-backends-levels', 'all:2,ze:1', '--tracing-backends', 'ze,pytorch,cl', 'app')
     # the backends come in the order of the CLI list, not the order typed
-    assert_equal %w[cl:2 ze:1 pytorch:2], options[:backends]
-    assert_equal %w[cl ze pytorch], options[:'backend-names']
-    options, = go('--summary-backends-levels', 'mpi:9', '--tracing-backends', 'mpi,ze', 'app')
-    assert_equal %w[mpi:9 ze:1], options[:backends]
+    assert_equal %w[cl:2 ze:1 pytorch:2], config.backends
+    assert_equal %w[cl ze pytorch], config.backend_names
+    config, = go('--summary-backends-levels', 'mpi:9', '--tracing-backends', 'mpi,ze', 'app')
+    assert_equal %w[mpi:9 ze:1], config.backends
   end
 
-  # --- tracing options
+  # --- tracing config
 
   def test_ranks_profile_and_debug
-    options, = go('--tracing-ranks', '0,1', '--tracing-profile=no', '-d', 'app')
-    assert_equal Set[0, 1], options[:'traced-ranks']
-    assert_equal false, options[:profile]
-    assert_equal Logger::INFO, options[:debug]
+    config, = go('--tracing-ranks', '0,1', '--tracing-profile=no', '-d', 'app')
+    assert_equal Set[0, 1], config.traced_ranks
+    assert_equal false, config.profile
+    assert_equal Logger::INFO, config.debug
   end
 
   def test_one_mode_for_all_backends
-    options, = go('--tracing-backends', 'ze:full,mpi:full', 'app')
-    assert_equal 'full', options[:'tracing-mode']
+    config, = go('--tracing-backends', 'ze:full,mpi:full', 'app')
+    assert_equal 'full', config.tracing_mode
   end
 
   def test_bare_sampling_is_the_old_switch
-    options, = go('--sampling-on', 'app')
-    assert_equal true, options[:sample]
-    options, = go('app')
-    refute options.key?(:sample)
+    config, = go('--sampling-on', 'app')
+    assert_equal true, config.sample
+    config, = go('app')
+    refute config.sample
   end
 
   # --- timeline
 
   def test_timeline_alone_gives_summary_and_timeline
-    options, = go('--timeline=t.pftrace', 'app')
-    assert_equal 't.pftrace', options[:timeline]
-    assert options[:'summary-too']
-    assert options[:'trace-discard']
-    assert options[:analysis]
+    config, = go('--timeline=t.pftrace', 'app')
+    assert_equal 't.pftrace', config.timeline
+    assert config.summary_too
+    assert config.trace_discard
+    assert config.analysis
   end
 
   def test_timeline_without_summary
-    options, = go('--summary-off', '--timeline=t.pftrace', 'app')
-    assert_equal 't.pftrace', options[:timeline]
-    refute options.key?(:'summary-too')
-    assert options[:'trace-discard']
-    assert options[:analysis]
+    config, = go('--summary-off', '--timeline=t.pftrace', 'app')
+    assert_equal 't.pftrace', config.timeline
+    refute config.summary_too
+    assert config.trace_discard
+    assert config.analysis
   end
 
   # --- saving a trace (the only way to keep one)
 
   def test_save_aggreg_with_a_summary
-    options, = go('--trace-save-aggreg=runs/agg', 'app')
-    assert_equal 'runs/agg', options[:'trace-output']
-    refute options.key?(:'trace-discard')
+    config, = go('--trace-save-aggreg=runs/agg', 'app')
+    assert_equal 'runs/agg', config.trace_output
+    refute config.trace_discard
   end
 
   def test_save_aggreg_with_summary_and_timeline_goes_to_aggreg_output
-    options, = go('--timeline=t.pftrace', '--trace-save-aggreg=runs/agg', 'app')
-    assert_equal 'runs/agg', options[:'aggreg-output']
-    refute options.key?(:'trace-output')
-    assert options[:'summary-too']
-    refute options.key?(:'trace-discard')
+    config, = go('--timeline=t.pftrace', '--trace-save-aggreg=runs/agg', 'app')
+    assert_equal 'runs/agg', config.aggreg_output
+    assert_nil config.trace_output
+    assert config.summary_too
+    refute config.trace_discard
   end
 
   def test_save_interval_with_a_timeline_only
-    options, = go('--summary-off', '--timeline=t.pftrace', '--trace-save-interval=runs/i', 'app')
-    assert_equal 'runs/i', options[:'trace-output']
-    refute options.key?(:'trace-discard')
+    config, = go('--summary-off', '--timeline=t.pftrace', '--trace-save-interval=runs/i', 'app')
+    assert_equal 'runs/i', config.trace_output
+    refute config.trace_discard
   end
 
   def test_save_raw_without_reports
-    options, = go('--summary-off', '--trace-save-raw=runs/raw', 'app')
-    assert_equal 'runs/raw', options[:'trace-output']
-    assert_equal false, options[:analysis]
-    refute options.key?(:'trace-discard')
+    config, = go('--summary-off', '--trace-save-raw=runs/raw', 'app')
+    assert_equal 'runs/raw', config.trace_output
+    assert_equal false, config.analysis
+    refute config.trace_discard
   end
 
   # --- saved traces
 
   def test_analyze_a_saved_trace
-    options, command, r = go('runs/a', '--summary-json', env: traces_env)
+    config, command, r = go('runs/a', '--summary-json', env: traces_env)
     assert_equal 0, r.code
-    assert_equal 'runs/a', options[:replay]
+    assert_equal 'runs/a', config.replay
     assert_equal [], command
-    assert options[:json]
-    refute options.key?(:'trace-discard'), 'a saved trace must never be removed'
+    assert config.json
+    refute config.trace_discard, 'a saved trace must never be removed'
   end
 
   def test_timeline_of_a_saved_trace
-    options, = go('runs/a', '--summary-off', '--timeline=t.pftrace', env: traces_env)
-    assert_equal 'runs/a', options[:replay]
-    assert_equal 't.pftrace', options[:timeline]
-    refute options.key?(:'trace-discard')
+    config, = go('runs/a', '--summary-off', '--timeline=t.pftrace', env: traces_env)
+    assert_equal 'runs/a', config.replay
+    assert_equal 't.pftrace', config.timeline
+    refute config.trace_discard
   end
 
   def test_trace_last
-    options, = go('--trace-last', env: traces_env)
-    assert_equal 'runs/b', options[:replay]
+    config, = go('--trace-last', env: traces_env)
+    assert_equal 'runs/b', config.replay
   end
 
   # --- not implemented yet: exit 2, a clear message, the engine does not run
