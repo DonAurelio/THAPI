@@ -27,6 +27,7 @@ module Iprof
   autoload :Context,    File.join(__dir__, 'iprof/resolver')
   autoload :Resolver,   File.join(__dir__, 'iprof/resolver')
   autoload :Env,        File.join(__dir__, 'iprof/env')
+  autoload :Config,     File.join(__dir__, 'iprof/config')
   autoload :Executor,   File.join(__dir__, 'iprof/executor')
   autoload :ThapiExecutor, File.join(__dir__, 'iprof/thapi_executor')
   autoload :NotImplementedYet, File.join(__dir__, 'iprof/thapi_executor')

@@ -7,6 +7,7 @@ IPROF_LIB = \
 	iprof/completion/bash.rb \
 	iprof/completion/engine.rb \
 	iprof/completion/zsh.rb \
+	iprof/config.rb \
 	iprof/env.rb \
 	iprof/executor.rb \
 	iprof/features/general.rb \
@@ -26,6 +27,7 @@ IPROF_LIB = \
 TESTS = \
 	test/cli_test.rb \
 	test/completion_test.rb \
+	test/config_test.rb \
 	test/install_list_test.rb \
 	test/spec_contract_test.rb \
 	test/thapi_executor_test.rb
