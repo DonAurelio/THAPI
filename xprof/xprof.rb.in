@@ -25,7 +25,6 @@ $LOAD_PATH.unshift(DATADIR) if File.directory?(DATADIR)
 require 'open3'
 require 'fileutils'
 require 'etc'
-require 'optparse_thapi'
 require 'digest/md5'
 require 'socket'
 require 'io/nonblock'
@@ -1078,8 +1077,8 @@ def xprof_discard(folder)
   FileUtils.rm_rf(folder)
 end
 
-# Entry point shared by the iprof CLI (Iprof::ThapiExecutor) and the direct execution of this file.
-# `options` is the hash that the option parser below builds; `argv` is the command to trace.
+# Entry point of the engine, called by the iprof CLI (Iprof::ThapiExecutor).
+# `options` is the hash that the executor builds; `argv` is the command to trace.
 # Returns the exit code.
 def xprof_run(options, argv)
   Object.const_set(:OPTIONS, options.freeze)
@@ -1121,113 +1120,4 @@ def xprof_run(options, argv)
   end
 
   XprofExitCode.get
-end
-
-# Direct execution of this file: parse the old options, then run. (The `iprof` command
-# no longer comes here: it parses with the iprof CLI and calls xprof_run.)
-if __FILE__ == $PROGRAM_NAME
-  parser = OptionParserWithDefaultAndValidation.new
-
-  parser.banner = "Usage: #{File.basename($PROGRAM_NAME)} [options] [--] [command]"
-
-  parser.on('--trace-output PATH', 'Define where the CTF trace will be saved.',
-            'If multiple hostnames are traced, ensure that this PATH is accessible by all.',
-            'Default: `$THAPI_HOME/thapi-traces/thapi--[trace-type][date]`',
-            '(`$THAPI_HOME` defaults to `$HOME`,',
-            ' and `date` is formatted using ISO 8601 convention).') do |p|
-    raise(OptionParser::ParseError, "#{p} already exists") if MPITopo.master? && File.exist?(p)
-
-    p
-  end
-
-  parser.on('--analysis-output PATH',
-            'Define where the analysis output (summary, pretty printing, etc.) will be saved.',
-            'Default: printed to `stdout`.')
-  # Tracing
-  parser.on('-m', '--tracing-mode MODE', 'Define the category of events to trace.', default: 'default',
-                                                                                    allowed: %w[minimal default full])
-  parser.on('--traced-ranks RANK', Array, 'Select which MPI ranks will be traced.',
-            'Use -1 to trace all ranks.',
-            default: Set[-1]) do |ranks|
-    ranks.to_set do |r|
-      if r.match?(/^\d+$/) || r == '-1'
-        r.to_i
-      else
-        raise(OptionParser::ParseError,
-              "Invalid value (#{r}). Only positive integers and -1 accepted.")
-      end
-    end
-  end
-  parser.on('--[no-]profile', 'Enable or disable device profiling.', default: true)
-  parser.on('--[no-]analysis', 'Enable or disable analysis of the LTTng trace.', default: true)
-
-  # General Options
-  parser.on('-b', '--backends BACKENDS', Array, 'Select which backends to use and their grouping level.',
-            'Format: backend_name[:backend_level],...',
-            default: ['mpi:3', 'omp:2', 'cl:1', 'ze:1', 'cuda:1', 'hip:1', 'cxi:4', 'itt:5', 'pytorch:6'])
-  parser.on('--[no-]archive', 'Enable or disable archive support.', default: false)
-
-  # Analysis
-  parser.on('-r', '--replay [PATH]', 'Replay traces for post-mortem analysis.',
-            'If `PATH` is omitted, it defaults to the newest trace in `$HOME/thapi-traces/`.')
-
-  parser.on('-t', '--trace', 'Pretty-print the LTTng trace.')
-  parser.on('-l', '--timeline [PATH]', 'Dump the trace timeline to a binary file.',
-            'If `PATH` is omitted, defaults to `out.pftrace`.',
-            'Open with Perfetto: `https://ui.perfetto.dev/#!/viewer`.') do |p|
-              p || 'out.pftrace'
-            end
-  ## Tally Specific Options
-  parser.on('-j', '--json', 'Output the tally in JSON format.')
-  parser.on('-e', '--extended', 'Print the tally for each Hostname / Process / Thread / Device.')
-  parser.on('-k', '--kernel-verbose',
-            'The tally will report kernels execution time with SIMD width and global/local sizes.')
-  parser.on('--max-name-size SIZE',
-            OptionParser::DecimalInteger,
-            'Set the maximum allowed kernels name size.',
-            'Use -1 for no limit.', default: 80)
-
-  parser.on('-s', '--sample', 'Enable counters sampling.')
-
-  parser.on('--metadata', 'Display trace metadata.')
-  parser.on('-v', '--version', 'Print the Version String.') do
-    puts File.read(File.join(DATADIR, 'thapi_version'))
-    exit
-  end
-  parser.on('-h', '--help', 'Display this message.') { print_help_and_exit(parser, exit_code: 0) }
-
-  parser.on('--debug [LEVEL]', OptionParser::DecimalInteger, 'Set the debug level.',
-            "If `LEVEL` is omitted, it defaults to #{Logger::INFO}.", default: Logger::ERROR) do |d|
-              d || Logger::INFO
-            end
-
-  def print_help_and_exit(parser, exit_code: 1)
-    puts(parser.help)
-    puts(<<~EOF
-                                                            __
-      For complaints, praises, or bug reports please use: <(o )___
-         https://github.com/argonne-lcf/THAPI              ( ._> /
-         or send email to {apl,bvideau}@anl.gov             `---'
-    EOF
-        )
-    exit(exit_code)
-  end
-
-  # Parsing ARGV
-  print_help_and_exit(parser) if ARGV.empty?
-
-  options = {}
-  begin
-    parser.parse!(into: options)
-  rescue OptionParser::InvalidOption => e
-    puts("ERROR: #{e}. Maybe missing --?")
-    print_help_and_exit(parser)
-  rescue StandardError => e
-    puts("ERROR: #{e}")
-    print_help_and_exit(parser)
-  end
-
-  options[:'backend-names'] = options[:backends].map { |name_level| name_level.split(':').first }
-  exit(xprof_run(options, ARGV))
-
 end
