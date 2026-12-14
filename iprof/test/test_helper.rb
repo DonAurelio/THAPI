@@ -49,12 +49,13 @@ class FakeEnv < Iprof::Env
     '/th/thapi-traces'
   end
 
+  # `traces:` is given oldest first, like on disk; listed most recent first.
   def traces
-    @traces
+    @traces.reverse
   end
 
   def latest
-    @traces.last
+    traces.first
   end
 
   def subdirs(_dir)

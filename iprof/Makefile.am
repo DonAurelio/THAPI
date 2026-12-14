@@ -28,6 +28,7 @@ TESTS = \
 	test/cli_test.rb \
 	test/completion_test.rb \
 	test/config_test.rb \
+	test/env_test.rb \
 	test/install_list_test.rb \
 	test/spec_contract_test.rb \
 	test/thapi_executor_test.rb

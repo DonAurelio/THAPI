@@ -21,14 +21,10 @@ module Iprof
     end
 
     def run(plan)
-      return super if plan.mode == :list # do_list_traces says it is not available yet
+      return super if plan.mode == :list
 
       config, argv = translate(plan)
       @engine.call(config, argv)
-    end
-
-    def do_list_traces(**)
-      not_yet('--trace-list')
     end
 
     # Plan -> [Config, argv]

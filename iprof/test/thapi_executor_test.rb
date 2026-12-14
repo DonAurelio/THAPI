@@ -182,7 +182,10 @@ class ThapiExecutorTest < Minitest::Test
   end
 
   def test_trace_list
-    refused(%w[--trace-list], '--trace-list')
+    out = StringIO.new
+    executor = Iprof::ThapiExecutor.new(out: out, engine: ->(*) { flunk 'listing must not run the engine' })
+    assert_equal 0, cli('--trace-list', env: traces_env, executor: executor).code
+    assert_equal "runs/b\nruns/a\n", out.string
   end
 
   def test_several_trace_folders

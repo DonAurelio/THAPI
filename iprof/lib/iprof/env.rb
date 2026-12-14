@@ -39,12 +39,13 @@ module Iprof
       File.join(ENV['THAPI_HOME'] || ENV['HOME'].to_s, 'thapi-traces')
     end
 
+    # Most recent first.
     def traces
-      Dir.glob(File.join(trace_root, '*')).select { |p| trace?(p) }.sort_by { |p| File.mtime(p) }
+      Dir.glob(File.join(trace_root, '*')).select { |p| trace?(p) }.sort_by { |p| File.mtime(p) }.reverse
     end
 
     def latest
-      traces.last
+      traces.first
     end
 
     # Sub-directories of `dir`, for completion of trace folders.

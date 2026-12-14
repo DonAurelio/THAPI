@@ -103,7 +103,7 @@ class CLITest < Minitest::Test
 
   def test_list_traces
     r = cli('--trace-list', env: traces_env)
-    assert_equal "runs/a\nruns/b\n", r.out
+    assert_equal "runs/b\nruns/a\n", r.out
     assert_equal 2, cli('--trace-list', 'app', env: traces_env).code
   end
 
