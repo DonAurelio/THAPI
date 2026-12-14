@@ -837,7 +837,16 @@ module GlobalMaster
     thapi_trace_dir_root
   end
 
-  def processing(folder)
+  # Merge the interval traces of all the hosts into one aggregated trace.
+  def aggregate(interval_folder, aggreg_folder)
+    raise unless MPITopo.master?
+
+    opts = ['to_aggreg', "--output #{aggreg_folder}", "--backends #{OPTIONS[:backends].join(',')}"]
+    opts << '--no-discard-metadata' if OPTIONS.include?(:'kernel-verbose')
+    exec("#{BINDIR}/babeltrace_thapi #{opts.join(' ')} -- #{interval_folder}")
+  end
+
+  def processing(folder, report: nil)
     # The master run last step of babeltraces.
     # We generate the tally or aggregated the timelines, or generate the timeline in case of replay
     raise unless MPITopo.master?
@@ -847,9 +856,12 @@ module GlobalMaster
     babeltrace_exe = "#{BINDIR}/babeltrace_thapi"
     backends = OPTIONS[:backends].join(',')
 
-    if OPTIONS.include?(:trace)
+    # `report` lets the caller ask for the tally even if a timeline was requested too.
+    report ||= if OPTIONS.include?(:trace) then :trace elsif OPTIONS.include?(:timeline) then :timeline else :tally end
+
+    if report == :trace
       cmdnames = [babeltrace_exe, 'trace', '--restrict', '--context', '--backends', backends, '--', folder]
-    elsif OPTIONS.include?(:timeline)
+    elsif report == :timeline
       # check if there are any timelines. we check in advance
       # since if we don't have nay saved ones we should fall
       # back to generating the timeline from the interval
@@ -1044,9 +1056,76 @@ def last_trace_saved
   Dir[File.join(thapi_trace_home, 'thapi*')].max_by { |f| File.mtime(f) }
 end
 
-# Run when launched through the `iprof` wrapper (which sets $thapi_launch before
-# requiring this file) or when executed directly.
-if $thapi_launch || __FILE__ == $PROGRAM_NAME
+# A timeline needs the interval trace and the summary the aggregated one. After the timeline, build
+# the aggregated trace from the interval one and print the summary. The interval trace is always
+# removed (unless it was asked for with `trace-output`, which is not allowed together with a summary).
+# Returns the aggregated folder.
+def xprof_summary_after_timeline(interval)
+  aggreg = OPTIONS[:'aggreg-output'] || interval.sub('thapi_interval--', 'thapi_aggreg--')
+  GlobalMaster.aggregate(interval, aggreg)
+  XprofExitCode.update(GlobalMaster.processing(aggreg, report: :tally), 'babeltrace_thapi')
+  FileUtils.rm_rf(interval) unless OPTIONS[:'trace-output']
+  aggreg
+end
+
+# `trace-discard`: nothing was asked to be saved, so remove the trace once the reports are done.
+# Only a folder iprof created itself is removed: directly under the trace home, named thapi*.
+def xprof_discard(folder)
+  return unless File.dirname(File.expand_path(folder)) == File.expand_path(thapi_trace_home)
+  return unless File.basename(folder).start_with?('thapi')
+
+  LOGGER.info { "Removing #{folder}" }
+  FileUtils.rm_rf(folder)
+end
+
+# Entry point shared by the iprof CLI (Iprof::ThapiExecutor) and the direct execution of this file.
+# `options` is the hash that the option parser below builds; `argv` is the command to trace.
+# Returns the exit code.
+def xprof_run(options, argv)
+  Object.const_set(:OPTIONS, options.freeze)
+
+  if (launcher = %w[mpirun mpiexec].find { |b| argv.include?(b) })
+    warn(<<~EOF
+      WARNING: It looks like you are trying to trace an MPI application.
+      The recommended way is to use:
+        `#{launcher} iprof cmd`
+      not
+        `iprof #{launcher} cmd`
+      Using `iprof #{launcher} cmd` will only profile a *single* hostname
+      and may also profile the MPI launcher (e.g., PALS).
+
+    EOF
+        )
+  end
+
+  # Setup Logger
+  LOGGER.level = OPTIONS[:debug]
+  LOGGER.debug(OPTIONS)
+
+  # Right now, `replay` means no tracing.
+  # But we don't have a way of disabling post-processing
+  folder = OPTIONS.include?(:replay) ? OPTIONS[:replay] || last_trace_saved : all_trace_and_processing(argv)
+
+  if MPITopo.master?
+    keep = !OPTIONS[:'trace-discard']
+    warn("THAPI: Trace location: #{folder}") if keep && !OPTIONS[:'summary-too']
+    if OPTIONS[:analysis]
+      XprofExitCode.update(GlobalMaster.processing(folder), 'babeltrace_thapi')
+      # `summary-too`: the summary was asked for together with the timeline.
+      if OPTIONS[:'summary-too']
+        folder = xprof_summary_after_timeline(folder)
+        warn("THAPI: Trace location: #{folder}") if keep
+      end
+    end
+    xprof_discard(folder) unless keep
+  end
+
+  XprofExitCode.get
+end
+
+# Direct execution of this file: parse the old options, then run. (The `iprof` command
+# no longer comes here: it parses with the iprof CLI and calls xprof_run.)
+if __FILE__ == $PROGRAM_NAME
   parser = OptionParserWithDefaultAndValidation.new
 
   parser.banner = "Usage: #{File.basename($PROGRAM_NAME)} [options] [--] [command]"
@@ -1149,35 +1228,6 @@ if $thapi_launch || __FILE__ == $PROGRAM_NAME
   end
 
   options[:'backend-names'] = options[:backends].map { |name_level| name_level.split(':').first }
-  OPTIONS = options.freeze
-
-  if (launcher = %w[mpirun mpiexec].find { |b| ARGV.include?(b) })
-    warn(<<~EOF
-      WARNING: It looks like you are trying to trace an MPI application.
-      The recommended way is to use:
-        `#{launcher} iprof cmd`
-      not
-        `iprof #{launcher} cmd`
-      Using `iprof #{launcher} cmd` will only profile a *single* hostname
-      and may also profile the MPI launcher (e.g., PALS).
-
-    EOF
-        )
-  end
-
-  # Setup Logger
-  LOGGER.level = OPTIONS[:debug]
-  LOGGER.debug(OPTIONS)
-
-  # Right now, `replay` means no tracing.
-  # But we don't have a way of disabling post-processing
-  folder = OPTIONS.include?(:replay) ? OPTIONS[:replay] || last_trace_saved : all_trace_and_processing(ARGV)
-
-  if MPITopo.master?
-    warn("THAPI: Trace location: #{folder}")
-    XprofExitCode.update(GlobalMaster.processing(folder), 'babeltrace_thapi') if OPTIONS[:analysis]
-  end
-
-  exit(XprofExitCode.get)
+  exit(xprof_run(options, ARGV))
 
 end
