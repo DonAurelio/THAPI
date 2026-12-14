@@ -22,7 +22,18 @@ IPROF_LIB = \
 	iprof/thapi_executor.rb \
 	iprof/types.rb
 
-EXTRA_DIST = lib
+# `make check` runs the minitest files of the CLI (no tracing involved).
+TESTS = \
+	test/cli_test.rb \
+	test/completion_test.rb \
+	test/install_list_test.rb \
+	test/spec_contract_test.rb \
+	test/thapi_executor_test.rb
+
+TEST_EXTENSIONS = .rb
+RB_LOG_COMPILER = $(RUBY)
+
+EXTRA_DIST = lib test/test_helper.rb $(TESTS)
 
 install-data-local:
 	@for f in $(IPROF_LIB); do \
