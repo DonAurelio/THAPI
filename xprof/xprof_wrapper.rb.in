@@ -16,4 +16,4 @@ end
 
 $LOAD_PATH.unshift(File.join('@prefix@', 'share'))
 require 'iprof'
-exit(Iprof::CLI.run(ARGV))
+exit(Iprof::CLI.run(ARGV, executor: Iprof::ThapiExecutor.new))

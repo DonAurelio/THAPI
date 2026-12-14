@@ -11,4 +11,9 @@ Iprof.feature :general do
   option :no_color, group: 'General', help: 'No colors (also: NO_COLOR in the environment)'
   option :completion, group: 'General', kind: :value, arg: 'SHELL', type: Iprof::Types::Enum.new(%w[bash zsh]),
                       help: 'Print the shell completion script: bash or zsh'
+
+  # The engine needs to know about -d.
+  plan do |c|
+    c.main[:debug] = c.given?(:debug) if c.mode == :profile || c.mode == :analyze
+  end
 end

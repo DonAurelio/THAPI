@@ -19,6 +19,7 @@ IPROF_LIB = \
 	iprof/resolver.rb \
 	iprof/spec.rb \
 	iprof/targets.rb \
+	iprof/thapi_executor.rb \
 	iprof/types.rb
 
 EXTRA_DIST = lib

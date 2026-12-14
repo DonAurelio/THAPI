@@ -28,6 +28,8 @@ module Iprof
   autoload :Resolver,   File.join(__dir__, 'iprof/resolver')
   autoload :Env,        File.join(__dir__, 'iprof/env')
   autoload :Executor,   File.join(__dir__, 'iprof/executor')
+  autoload :ThapiExecutor, File.join(__dir__, 'iprof/thapi_executor')
+  autoload :NotImplementedYet, File.join(__dir__, 'iprof/thapi_executor')
   autoload :Help,       File.join(__dir__, 'iprof/help')
   autoload :Completion, File.join(__dir__, 'iprof/completion')
   autoload :CLI,        File.join(__dir__, 'iprof/cli')
