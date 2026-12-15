@@ -3,7 +3,7 @@
 
 #include <thapi.h>
 
-/* Variants, checked by the toggle_mpi_np_* tests in toggle.bats:
+/* Variants, checked by the region_mpi_np_* tests in region.bats:
  * 0: every rank turns tracing on first, so MPI_Comm_rank and MPI_Comm_size are
  *    traced on every rank.
  * 1: only rank 0 turns tracing on, after MPI_Comm_rank, so only its

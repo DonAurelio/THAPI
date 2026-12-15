@@ -91,6 +91,25 @@ $(BTX_AGGREG_GENERATED) &: $(srcdir)/btx_interval_model.yaml $(srcdir)/btx_aggre
 $(BTX_STRIPPER_GENERATED) &:
 	$(METABABEL) -t FILTER -o btx_filter_stripper -p btx_stripper -c stripper --enable-callbacks on_downstream
 
+BTX_REGION_GENERATED = \
+	btx_filter_region/metababel/metababel.h \
+	btx_filter_region/metababel/btx_component.h \
+	btx_filter_region/metababel/btx_component.c \
+	btx_filter_region/metababel/btx_upstream.h \
+	btx_filter_region/metababel/btx_upstream.c \
+	btx_filter_region/metababel/btx_downstream.h \
+	btx_filter_region/metababel/btx_downstream.c \
+	btx_filter_region/btx_main.c
+
+$(BTX_REGION_GENERATED) &: $(srcdir)/btx_region_model.yaml
+	$(METABABEL) -t FILTER -o btx_filter_region -p btx_region -c region --enable-callbacks on_downstream -u $(srcdir)/btx_region_model.yaml
+
+btx_region_tracepoints.tp: $(srcdir)/btx_region_model.yaml $(srcdir)/gen_region_tp.rb
+	$(RUBY) $(srcdir)/gen_region_tp.rb $< > $@
+
+btx_region_tracepoints.h btx_region_tracepoints.c: btx_region_tracepoints.tp
+	$(LTTNG_GEN_TP) $< -o btx_region_tracepoints.c -o btx_region_tracepoints.h
+
 $(BTX_ALLOW_GENERATED) &: $(srcdir)/btx_allow_params.yaml
 	$(METABABEL) -t FILTER -o btx_filter_allow -p btx_allow -c allow --enable-callbacks on_downstream --params $(srcdir)/btx_allow_params.yaml
 
@@ -103,6 +122,9 @@ BUILT_SOURCES = \
 	$(BTX_AGGREG_GENERATED) \
 	$(BTX_STRIPPER_GENERATED) \
 	$(BTX_ALLOW_GENERATED) \
+	$(BTX_REGION_GENERATED) \
+	btx_region_tracepoints.h \
+	btx_region_tracepoints.c \
 	btx_stripper_callbacks.cpp \
 	xprof_utils.hpp \
 	perfetto_pruned.pb.h \
@@ -126,6 +148,10 @@ nodist_libXAggreg_la_SOURCES = \
 nodist_libXAllow_la_SOURCES = \
 	$(BTX_ALLOW_GENERATED)
 
+nodist_libXRegion_la_SOURCES = \
+	$(BTX_REGION_GENERATED) \
+	xprof_utils.hpp
+
 nodist_libXStripper_la_SOURCES = \
 	$(BTX_STRIPPER_GENERATED) \
 	btx_stripper_callbacks.cpp
@@ -140,7 +166,7 @@ libthapi_demangle_la_CPPFLAGS = -I./
 libthapi_demangle_la_CXXFLAGS = $(AM_CXXFLAGS)
 libthapi_demangle_la_LIBADD = $(LLVM_DEMANGLE_LIBS)
 
-include_HEADERS = my_demangle.h
+include_HEADERS = my_demangle.h thapi.h btx_region.h
 
 # Installed CLI filter around my_demangle(): mangled name per line on stdin,
 # demangled name per line on stdout. Handy for scripting and integration tests.
@@ -169,9 +195,12 @@ libXAggreg_la_SOURCES = \
 libXAllow_la_SOURCES = \
 	btx_allow.cpp
 
+libXRegion_la_SOURCES = \
+	btx_region_callbacks.cpp
+
 # Library to be packaged
 bt2dir = $(pkglibdir)/bt2
-bt2_LTLIBRARIES = libXTally.la libXTimeline.la libXAggreg.la libXStripper.la libXAllow.la
+bt2_LTLIBRARIES = libXTally.la libXTimeline.la libXAggreg.la libXStripper.la libXAllow.la libXRegion.la
 
 # JSON: Right now we harcode it, We should use pkgtools at some point https://github.com/nlohmann/json/blob/develop/single_include/nlohmann/json.hpp
 
@@ -196,10 +225,27 @@ libXAllow_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELT
 libXAllow_la_CXXFLAGS = $(AM_CXXFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
 libXAllow_la_LDFLAGS = $(BABELTRACE2_LIBS) -avoid-version -module
 
+libXRegion_la_CPPFLAGS = -I$(top_srcdir)/utils/include -I$(srcdir)/include -I./ -I./btx_filter_region
+libXRegion_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
+libXRegion_la_CXXFLAGS = $(AM_CXXFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
+libXRegion_la_LDFLAGS = $(BABELTRACE2_LIBS) -avoid-version -module
+
 libXStripper_la_CPPFLAGS = -I$(top_srcdir)/utils/include -I$(srcdir)/include -I./ -I./btx_filter_stripper
 libXStripper_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
 libXStripper_la_CXXFLAGS = $(AM_CXXFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
 libXStripper_la_LDFLAGS = $(BABELTRACE2_LIBS) -avoid-version -module
+
+# Application library of the region feature (thapi_start/thapi_stop), found at run time
+# through LD_LIBRARY_PATH.
+thapiregiondir = $(pkglibdir)/region
+thapiregion_LTLIBRARIES = libThapiRegion.la
+nodist_libThapiRegion_la_SOURCES = btx_region_tracepoints.h btx_region_tracepoints.c
+libThapiRegion_la_SOURCES = btx_region.c
+libThapiRegion_la_CFLAGS = -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-type-limits -Wno-sign-compare $(WERROR) -I$(top_builddir)/utils -I$(top_srcdir)/utils/include -I./ $(LTTNG_UST_CFLAGS)
+libThapiRegion_la_LDFLAGS = $(LTTNG_UST_LIBS) -avoid-version -module
+
+thapipythondir = $(pkgdatadir)/python
+dist_thapipython_DATA = thapi.py
 
 # Cannot use check_LTLIBRARIES because we need the shared version of those
 # Thanks Vincent Danjean
@@ -270,6 +316,10 @@ EXTRA_DIST = \
 	btx_tally_params.yaml \
 	btx_aggreg_params.yaml \
 	btx_allow_params.yaml \
+	btx_region_model.yaml \
+	gen_region_tp.rb \
+	btx_region.h \
+	thapi.h \
 	$(TRACE_COMMON)\
 	$(TRACE_OUT) \
 	perfetto_pruned.proto \
@@ -281,6 +331,10 @@ CLEANFILES = \
 	perfetto_pruned.pb.h \
 	perfetto_pruned.pb.cc \
 	btx_stripper_callbacks.cpp \
+	btx_region_tracepoints.tp \
+	btx_region_tracepoints.h \
+	btx_region_tracepoints.c \
+	$(BTX_REGION_GENERATED) \
 	$(BTX_TIMELINE_GENERATED) \
 	$(BTX_TALLY_GENERATED) \
 	$(BTX_AGGREG_GENERATED) \

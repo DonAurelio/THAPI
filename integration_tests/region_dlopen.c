@@ -15,7 +15,7 @@ int main(void) {
   dlerror();
 
   for (int i = 0; i < 2; i++) {
-    void *thapi = dlopen("libThapi.so", RTLD_NOW | RTLD_LOCAL);
+    void *thapi = dlopen("libThapiRegion.so", RTLD_NOW | RTLD_LOCAL);
     check_error(thapi);
 
     void (*start)(void) = (void (*)(void))dlsym(thapi, "thapi_start");
