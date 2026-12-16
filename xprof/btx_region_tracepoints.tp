@@ -1,3 +1,2 @@
 TRACEPOINT_EVENT(lttng_ust_region, start, TP_ARGS(), TP_FIELDS())
-
 TRACEPOINT_EVENT(lttng_ust_region, stop, TP_ARGS(), TP_FIELDS())
