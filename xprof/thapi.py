@@ -10,16 +10,13 @@ try:
 except (OSError, AttributeError):
     _start = _stop = None
 
-
 def start():
     if _start:
         _start()
 
-
 def stop():
     if _stop:
         _stop()
-
 
 @contextlib.contextmanager
 def region():
