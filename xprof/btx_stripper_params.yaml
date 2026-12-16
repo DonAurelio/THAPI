@@ -3,3 +3,6 @@
 - :name: allow
   :type: string
   :default_value: interval:host,interval:device,interval:traffic,sampling:frequency,sampling:power,sampling:computeEU,sampling:copyEU,sampling:fabricPort,sampling:memModule,sampling:nic
+- :name: region
+  :type: bool
+  :default_value: BT_TRUE

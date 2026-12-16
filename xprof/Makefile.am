@@ -69,16 +69,6 @@ BTX_STRIPPER_GENERATED = \
 	btx_filter_stripper/metababel/btx_downstream.c \
 	btx_filter_stripper/btx_main.c
 
-BTX_ALLOW_GENERATED = \
-	btx_filter_allow/metababel/metababel.h \
-	btx_filter_allow/metababel/btx_component.h \
-	btx_filter_allow/metababel/btx_component.c \
-	btx_filter_allow/metababel/btx_upstream.h \
-	btx_filter_allow/metababel/btx_upstream.c \
-	btx_filter_allow/metababel/btx_downstream.h \
-	btx_filter_allow/metababel/btx_downstream.c \
-	btx_filter_allow/btx_main.c
-
 $(BTX_TIMELINE_GENERATED) &: $(srcdir)/btx_interval_model.yaml $(srcdir)/btx_timeline_params.yaml
 	$(METABABEL) -u $(srcdir)/btx_interval_model.yaml -t SINK -o btx_sink_timeline -p btx_timeline -c timeline --params $(srcdir)/btx_timeline_params.yaml
 
@@ -88,44 +78,22 @@ $(BTX_TALLY_GENERATED) &: $(srcdir)/btx_aggreg_model.yaml $(srcdir)/btx_tally_pa
 $(BTX_AGGREG_GENERATED) &: $(srcdir)/btx_interval_model.yaml $(srcdir)/btx_aggreg_model.yaml $(srcdir)/btx_aggreg_params.yaml
 	$(METABABEL) -u $(srcdir)/btx_interval_model.yaml,$(srcdir)/btx_aggreg_model.yaml -d $(srcdir)/btx_aggreg_model.yaml -t FILTER -o btx_filter_aggreg -p btx_aggreg -c aggreg --params $(srcdir)/btx_aggreg_params.yaml --drop
 
-$(BTX_STRIPPER_GENERATED) &:
-	$(METABABEL) -t FILTER -o btx_filter_stripper -p btx_stripper -c stripper --enable-callbacks on_downstream
+$(BTX_STRIPPER_GENERATED) &: $(srcdir)/btx_stripper_region_model.yaml $(srcdir)/btx_stripper_params.yaml
+	$(METABABEL) -t FILTER -o btx_filter_stripper -p btx_stripper -c stripper --enable-callbacks on_downstream -u $(srcdir)/btx_stripper_region_model.yaml --params $(srcdir)/btx_stripper_params.yaml
 
-BTX_REGION_GENERATED = \
-	btx_filter_region/metababel/metababel.h \
-	btx_filter_region/metababel/btx_component.h \
-	btx_filter_region/metababel/btx_component.c \
-	btx_filter_region/metababel/btx_upstream.h \
-	btx_filter_region/metababel/btx_upstream.c \
-	btx_filter_region/metababel/btx_downstream.h \
-	btx_filter_region/metababel/btx_downstream.c \
-	btx_filter_region/btx_main.c
-
-$(BTX_REGION_GENERATED) &: $(srcdir)/btx_region_model.yaml
-	$(METABABEL) -t FILTER -o btx_filter_region -p btx_region -c region --enable-callbacks on_downstream -u $(srcdir)/btx_region_model.yaml
-
-btx_region_tracepoints.tp: $(srcdir)/btx_region_model.yaml $(srcdir)/gen_region_tp.rb
+btx_region_tracepoints.tp: $(srcdir)/btx_stripper_region_model.yaml $(srcdir)/gen_region_tp.rb
 	$(RUBY) $(srcdir)/gen_region_tp.rb $< > $@
 
 btx_region_tracepoints.h btx_region_tracepoints.c: btx_region_tracepoints.tp
 	$(LTTNG_GEN_TP) $< -o btx_region_tracepoints.c -o btx_region_tracepoints.h
-
-$(BTX_ALLOW_GENERATED) &: $(srcdir)/btx_allow_params.yaml
-	$(METABABEL) -t FILTER -o btx_filter_allow -p btx_allow -c allow --enable-callbacks on_downstream --params $(srcdir)/btx_allow_params.yaml
-
-btx_stripper_callbacks.cpp:
-	$(METABABEL) --display-shared-callback stripper > $@
 
 BUILT_SOURCES = \
 	$(BTX_TALLY_GENERATED) \
 	$(BTX_TIMELINE_GENERATED) \
 	$(BTX_AGGREG_GENERATED) \
 	$(BTX_STRIPPER_GENERATED) \
-	$(BTX_ALLOW_GENERATED) \
-	$(BTX_REGION_GENERATED) \
 	btx_region_tracepoints.h \
 	btx_region_tracepoints.c \
-	btx_stripper_callbacks.cpp \
 	xprof_utils.hpp \
 	perfetto_pruned.pb.h \
 	perfetto_pruned.pb.cc
@@ -145,16 +113,9 @@ nodist_libXAggreg_la_SOURCES = \
 	$(BTX_AGGREG_GENERATED) \
 	xprof_utils.hpp
 
-nodist_libXAllow_la_SOURCES = \
-	$(BTX_ALLOW_GENERATED)
-
-nodist_libXRegion_la_SOURCES = \
-	$(BTX_REGION_GENERATED) \
-	xprof_utils.hpp
-
 nodist_libXStripper_la_SOURCES = \
 	$(BTX_STRIPPER_GENERATED) \
-	btx_stripper_callbacks.cpp
+	xprof_utils.hpp
 
 # Installed shared library exposing my_demangle(). Packaged in $(libdir) so it
 # can be reused (e.g. by integration tests) via pkg-config, and linked into the
@@ -192,15 +153,12 @@ libXAggreg_la_SOURCES = \
 	tally_core.hpp \
 	btx_aggreg.cpp
 
-libXAllow_la_SOURCES = \
-	btx_allow.cpp
-
-libXRegion_la_SOURCES = \
-	btx_region_callbacks.cpp
+libXStripper_la_SOURCES = \
+	btx_stripper_callbacks.cpp
 
 # Library to be packaged
 bt2dir = $(pkglibdir)/bt2
-bt2_LTLIBRARIES = libXTally.la libXTimeline.la libXAggreg.la libXStripper.la libXAllow.la libXRegion.la
+bt2_LTLIBRARIES = libXTally.la libXTimeline.la libXAggreg.la libXStripper.la
 
 # JSON: Right now we harcode it, We should use pkgtools at some point https://github.com/nlohmann/json/blob/develop/single_include/nlohmann/json.hpp
 
@@ -219,16 +177,6 @@ libXAggreg_la_CPPFLAGS = -I$(top_srcdir)/utils/include -I$(srcdir)/include -I./ 
 libXAggreg_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
 libXAggreg_la_CXXFLAGS = $(AM_CXXFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
 libXAggreg_la_LDFLAGS = $(BABELTRACE2_LIBS) -avoid-version -module
-
-libXAllow_la_CPPFLAGS = -I$(top_srcdir)/utils/include -I$(srcdir)/include -I./ -I./btx_filter_allow
-libXAllow_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
-libXAllow_la_CXXFLAGS = $(AM_CXXFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
-libXAllow_la_LDFLAGS = $(BABELTRACE2_LIBS) -avoid-version -module
-
-libXRegion_la_CPPFLAGS = -I$(top_srcdir)/utils/include -I$(srcdir)/include -I./ -I./btx_filter_region
-libXRegion_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
-libXRegion_la_CXXFLAGS = $(AM_CXXFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
-libXRegion_la_LDFLAGS = $(BABELTRACE2_LIBS) -avoid-version -module
 
 libXStripper_la_CPPFLAGS = -I$(top_srcdir)/utils/include -I$(srcdir)/include -I./ -I./btx_filter_stripper
 libXStripper_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
@@ -315,8 +263,9 @@ EXTRA_DIST = \
 	btx_timeline_params.yaml \
 	btx_tally_params.yaml \
 	btx_aggreg_params.yaml \
-	btx_allow_params.yaml \
-	btx_region_model.yaml \
+	btx_stripper_params.yaml \
+	btx_stripper_region_model.yaml \
+	btx_stripper_callbacks.cpp \
 	gen_region_tp.rb \
 	btx_region.h \
 	thapi.h \
@@ -330,15 +279,12 @@ CLEANFILES = \
 	xprof_utils.hpp \
 	perfetto_pruned.pb.h \
 	perfetto_pruned.pb.cc \
-	btx_stripper_callbacks.cpp \
 	btx_region_tracepoints.tp \
 	btx_region_tracepoints.h \
 	btx_region_tracepoints.c \
-	$(BTX_REGION_GENERATED) \
 	$(BTX_TIMELINE_GENERATED) \
 	$(BTX_TALLY_GENERATED) \
 	$(BTX_AGGREG_GENERATED) \
-	$(BTX_ALLOW_GENERATED) \
 	$(BTX_STRIPPER_GENERATED) \
 	$(BTX_INTERVAL_GENERATED_SOURCE_TEST) \
 	$(BTX_AGGREG_GENERATED_SOURCE_TEST)

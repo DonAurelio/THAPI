@@ -164,8 +164,6 @@ AC_FUNC_MMAP
 AC_FUNC_REALLOC
 AC_CHECK_FUNCS([clock_gettime ftruncate memmove memset strdup strstr strtoull strlen strchr])
 
-AX_GCC_FUNC_ATTRIBUTE(constructor)
-
 # Required for configuring thapi.pc.in
 PKG_PROG_PKG_CONFIG
 

@@ -155,6 +155,10 @@ def get_components(names)
     pg.sink_component_classes.each { |c| components_classes["sink.#{pg.name}.#{c.name}"] = c }
   end
 
+  # A graph cannot hold two components with the same name: the stripper that
+  # follows aggreg is a second instance of the same class under another name.
+  components_classes['filter.btx_stripper.stripper_end'] = components_classes['filter.btx_stripper.stripper']
+
   names.flat_map do |name|
     case name
     when 'filter.intervals.interval'
@@ -200,7 +204,7 @@ def get_components(names)
   end
 end
 
-def get_and_add_components(graph, names, l_inputs)
+def get_and_add_components(graph, names, l_inputs, command)
   get_components(names).filter_map do |nc|
     name = nc.name
     comp = nc.comp
@@ -270,6 +274,14 @@ def get_and_add_components(graph, names, l_inputs)
                           ) })
     when 'filter.utils.muxer'
       graph.add(comp, name)
+    when 'filter.btx_stripper.stripper'
+      # Only to_interval restricts the events (to the stripper's default allow list):
+      # aggreg and interval traces carry events the list does not know.
+      params = { 'region' => $options[:region] }
+      params['allow'] = '' unless command == 'to_interval'
+      graph.add(comp, 'stripper', params: params)
+    when 'filter.btx_stripper.stripper_end'
+      graph.add(comp, 'stripper_end', params: { 'region' => false, 'allow' => '' })
     when 'filter.btx_aggreg.aggreg'
       graph.add(comp, 'aggreg',
                 params: { 'discard_metadata' => $options[:'discard-metadata'] })
@@ -325,30 +337,32 @@ end
 def bt_graphs(inputs)
   @bt_graphs ||= {}
   @bt_graphs[inputs] ||= begin
-    g_comps = [if $options[:live]
-                 'source.ctf.lttng_live'
-               elsif $options[:archive]
-                 'source.ctf.lttng_archive'
-               else
-                 'source.ctf.fs'
-               end]
+    ctf = if $options[:live]
+            ['source.ctf.lttng_live']
+          elsif $options[:archive]
+            ['source.ctf.lttng_archive']
+          else
+            ['source.ctf.fs']
+          end
 
-    if $options[:muxer] || inputs.any? { |trace| thapi_metadata(trace)[:type] == 'lttng' }
-      g_comps << 'filter.utils.muxer'
+    muxer  = ($options[:muxer] || inputs.any? { |t| thapi_metadata(t)[:type] == 'lttng' }) ? ['filter.utils.muxer'] : []
+    interv = ['filter.intervals.interval']
+    aggreg = ['filter.btx_aggreg.aggreg']     # aggreg strips non-interval traces as a side effect.
+    strip  = ['filter.btx_stripper.stripper'] # strips events outside the region, not allowed events, and empty streams and packets.
+    strip_end = ['filter.btx_stripper.stripper_end'] # strips the empty streams and packets aggreg creates.
+    pretty = ['sink.text.rubypretty']
+    tally  = ['sink.btx_tally.tally']
+    tline  = ['sink.btx_timeline.timeline']
+    fs     = ['sink.ctf.fs']
+
+    {
+      'tally'       => ctf + muxer + interv + strip + aggreg + tally,
+      'timeline'    => ctf + muxer + interv + strip + tline,
+      'trace'       => ctf + muxer + pretty,
+      'to_interval' => ctf + muxer + interv + strip + fs,
+      'to_aggreg'   => ctf + muxer + interv + strip + aggreg + strip_end + fs
+    }
     end
-
-    region = $options[:region] && inputs.any? { |trace| thapi_metadata(trace)[:type] == 'lttng' } ? ['filter.btx_region.region'] : []
-
-    { 'tally' => ['filter.intervals.interval', *region,
-                  'filter.btx_aggreg.aggreg', 'sink.btx_tally.tally'],
-      'timeline' => ['filter.intervals.interval', *region,
-                     'sink.btx_timeline.timeline'],
-      'trace' => ['sink.text.rubypretty'],
-      'to_interval' => ['filter.intervals.interval', *region, 'filter.btx_allow.allow',
-                        'filter.btx_stripper.stripper', 'sink.ctf.fs'],
-      'to_aggreg' => ['filter.intervals.interval', *region, 'filter.btx_aggreg.aggreg',
-                      'filter.btx_stripper.stripper', 'sink.ctf.fs'] }.transform_values { |l| g_comps + l }
-  end
 end
 
 def create_and_run_graph(command, graph_str, inputs)
@@ -366,7 +380,7 @@ def create_and_run_graph(command, graph_str, inputs)
 
   def no_gc(command, graph_str, inputs)
     graph = BT2::BTGraph.new
-    comp = get_and_add_components(graph, graph_str, inputs)
+    comp = get_and_add_components(graph, graph_str, inputs, command)
     connects(graph, comp)
 
     if $options[:debug]
