@@ -155,9 +155,11 @@ def get_components(names)
     pg.sink_component_classes.each { |c| components_classes["sink.#{pg.name}.#{c.name}"] = c }
   end
 
-  # A graph cannot hold two components with the same name: the stripper that
-  # follows aggreg is a second instance of the same class under another name.
-  components_classes['filter.btx_stripper.stripper_end'] = components_classes['filter.btx_stripper.stripper']
+  # A graph cannot hold two components with the same name: strip_in (before
+  # aggreg) and strip_out (after aggreg) are instances of the same stripper class.
+  stripper = components_classes['filter.btx_stripper.stripper']
+  components_classes['filter.btx_stripper.strip_in']  = stripper
+  components_classes['filter.btx_stripper.strip_out'] = stripper
 
   names.flat_map do |name|
     case name
@@ -274,14 +276,14 @@ def get_and_add_components(graph, names, l_inputs, command)
                           ) })
     when 'filter.utils.muxer'
       graph.add(comp, name)
-    when 'filter.btx_stripper.stripper'
+    when 'filter.btx_stripper.strip_in'
       # Only to_interval restricts the events (to the stripper's default allow list):
       # aggreg and interval traces carry events the list does not know.
       params = { 'region' => $options[:region] }
       params['allow'] = '' unless command == 'to_interval'
-      graph.add(comp, 'stripper', params: params)
-    when 'filter.btx_stripper.stripper_end'
-      graph.add(comp, 'stripper_end', params: { 'region' => false, 'allow' => '' })
+      graph.add(comp, 'strip_in', params: params)
+    when 'filter.btx_stripper.strip_out'
+      graph.add(comp, 'strip_out', params: { 'region' => false, 'allow' => '' })
     when 'filter.btx_aggreg.aggreg'
       graph.add(comp, 'aggreg',
                 params: { 'discard_metadata' => $options[:'discard-metadata'] })
@@ -348,19 +350,19 @@ def bt_graphs(inputs)
     muxer  = ($options[:muxer] || inputs.any? { |t| thapi_metadata(t)[:type] == 'lttng' }) ? ['filter.utils.muxer'] : []
     interv = ['filter.intervals.interval']
     aggreg = ['filter.btx_aggreg.aggreg']     # aggreg strips non-interval traces as a side effect.
-    strip  = ['filter.btx_stripper.stripper'] # strips events outside the region, not allowed events, and empty streams and packets.
-    strip_end = ['filter.btx_stripper.stripper_end'] # strips the empty streams and packets aggreg creates.
+    strip_in  = ['filter.btx_stripper.strip_in']  # strips events outside the region, not allowed events, and empty streams and packets.
+    strip_out = ['filter.btx_stripper.strip_out'] # strips the empty streams and packets aggreg creates.
     pretty = ['sink.text.rubypretty']
     tally  = ['sink.btx_tally.tally']
     tline  = ['sink.btx_timeline.timeline']
     fs     = ['sink.ctf.fs']
 
     {
-      'tally'       => ctf + muxer + interv + strip + aggreg + tally,
-      'timeline'    => ctf + muxer + interv + strip + tline,
+      'tally'       => ctf + muxer + interv + strip_in + aggreg + tally,
+      'timeline'    => ctf + muxer + interv + strip_in + tline,
       'trace'       => ctf + muxer + pretty,
-      'to_interval' => ctf + muxer + interv + strip + fs,
-      'to_aggreg'   => ctf + muxer + interv + strip + aggreg + strip_end + fs
+      'to_interval' => ctf + muxer + interv + strip_in + fs,
+      'to_aggreg'   => ctf + muxer + interv + strip_in + aggreg + strip_out + fs
     }
     end
 end
