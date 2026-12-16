@@ -364,7 +364,7 @@ def bt_graphs(inputs)
       'to_interval' => ctf + muxer + interv + strip_in + fs,
       'to_aggreg'   => ctf + muxer + interv + strip_in + aggreg + strip_out + fs
     }
-    end
+  end
 end
 
 def create_and_run_graph(command, graph_str, inputs)
