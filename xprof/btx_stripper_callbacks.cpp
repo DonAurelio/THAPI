@@ -10,9 +10,9 @@
 #include <unordered_set>
 
 struct strip_s {
-  bool region = true;                         // param: gate events by region
-  std::unordered_set<std::string> allow;      // param: empty allows every event name
-  std::unordered_map<hp_t, bool> region_on;   // per (host, vpid); absent: never armed
+  bool region = true;                       // param: gate events by region
+  std::unordered_set<std::string> allow;    // param: empty allows every event name
+  std::unordered_map<hp_t, bool> region_on; // per (host, vpid); absent: never armed
   std::unordered_map<const bt_stream *, const bt_message *> stream_beginning; // held back
   std::unordered_map<const bt_packet *, const bt_message *> packet_beginning; // held back
 };
@@ -32,13 +32,21 @@ static void read_params_callback(void *usr_data, btx_params_t *usr_params) {
       s->allow.insert(name);
 }
 
-static void region_start_callback(void *btx_handle, void *usr_data, int64_t ts,
-                                  const char *hostname, int64_t vpid, int64_t vtid) {
+static void region_start_callback(void *btx_handle,
+                                  void *usr_data,
+                                  int64_t ts,
+                                  const char *hostname,
+                                  int64_t vpid,
+                                  int64_t vtid) {
   static_cast<strip_t *>(usr_data)->region_on[hp_t{hostname, vpid}] = true;
 }
 
-static void region_stop_callback(void *btx_handle, void *usr_data, int64_t ts,
-                                 const char *hostname, int64_t vpid, int64_t vtid) {
+static void region_stop_callback(void *btx_handle,
+                                 void *usr_data,
+                                 int64_t ts,
+                                 const char *hostname,
+                                 int64_t vpid,
+                                 int64_t vtid) {
   static_cast<strip_t *>(usr_data)->region_on[hp_t{hostname, vpid}] = false;
 }
 
@@ -90,7 +98,8 @@ static void push_beginnings(void *btx_handle, void *usr_data, const bt_event *ev
 // forwarded for that stream/packet, so drop both.
 template <typename T>
 static void push_end(void *btx_handle,
-                     std::unordered_map<const T *, const bt_message *> &held, const T *key,
+                     std::unordered_map<const T *, const bt_message *> &held,
+                     const T *key,
                      const bt_message *end) {
   auto it = held.find(key);
   if (it == held.end()) {
@@ -102,8 +111,8 @@ static void push_end(void *btx_handle,
   held.erase(it);
 }
 
-static void on_downstream_message_callback(void *btx_handle, void *usr_data,
-                                           const bt_message *message) {
+static void
+on_downstream_message_callback(void *btx_handle, void *usr_data, const bt_message *message) {
   auto *s = static_cast<strip_t *>(usr_data);
 
   switch (bt_message_get_type(message)) {
