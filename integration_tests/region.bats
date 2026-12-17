@@ -86,6 +86,19 @@ iprof_region_mpi() {
   [ "$(echo "${tally}" | count_calls MPI_Finalize)" -eq 1 ]
 }
 
+@test "region_threads" {
+  # start and stop apply to the whole process: threads that never call them are traced inside
+  # the region and not after stop.
+  # Expected: 4 MPI_Comm_size calls, one per thread inside the region (the 4 after stop are dropped).
+  rm -rf region_traces 2>/dev/null
+  mpicc ${THAPI_INCFLAGS} -fopenmp ./integration_tests/region_threads.c -o region_threads
+
+  tally=$(THAPI_SYNC_DAEMON=fs THAPI_JOBID=$(get_unique_jobid) timeout 40s \
+    ${MPIRUN} -n 1 iprof --trace-output region_traces -- ./region_threads)
+
+  [ "$(echo "${tally}" | count_calls MPI_Comm_size)" -eq 4 ]
+}
+
 # KNOWN LIMITATION, NOT SUPPORTED: a traced call made before the region library is loaded is kept.
 # A process that has not seen a stop yet is traced in full, so MPI_Init below is traced although
 # it is outside any region. These tests pin the current behaviour. When the limitation is fixed
