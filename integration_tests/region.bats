@@ -13,6 +13,15 @@ count_calls() {
   awk -F'|' -v name="$1" '{n = $1; gsub(/ /, "", n)} n == name {c = int($4)} END {print c + 0}'
 }
 
+iprof_region_mpi() {
+  rm -rf region_traces 2>/dev/null
+
+  mpicc ${THAPI_INCFLAGS} ./integration_tests/region_mpi.c -o region_mpi
+
+  THAPI_SYNC_DAEMON=fs THAPI_JOBID=$(get_unique_jobid) timeout 40s \
+    ${MPIRUN} -n $1 iprof $3 --trace-output region_traces -- ./region_mpi $2
+}
+
 @test "region_api" {
   rm -rf region_traces 2>/dev/null
 
@@ -30,6 +39,15 @@ count_calls() {
 
   # That stop is also the first event of the whole raw trace, before any other event.
   [[ "$(echo "${raw}" | head -n 1)" == *lttng_ust_region:stop* ]]
+}
+
+@test "region_mpi_np_1" {
+  # Variant 0: start comes first, so MPI_Comm_rank and MPI_Comm_size are traced.
+  [ "$(iprof_region_mpi 1 0 | count_calls Total)" -eq 2 ]
+  # Variant 1: rank 0 starts after MPI_Comm_rank, so only MPI_Comm_size is traced.
+  [ "$(iprof_region_mpi 1 1 | count_calls Total)" -eq 1 ]
+  # Variant 2: no start is ever called, so nothing is traced.
+  [ "$(iprof_region_mpi 1 2 | count_calls Total)" -eq 0 ]
 }
 
 # KNOWN LIMITATION, NOT SUPPORTED: a traced call made before the region library is loaded is kept.
