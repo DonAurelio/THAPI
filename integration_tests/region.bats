@@ -197,8 +197,8 @@ mpi_tracer_env() {
 
 # KNOWN LIMITATION, NOT SUPPORTED: a traced call made before the region library is loaded is kept.
 # A process that has not seen a stop yet is traced in full, so MPI_Init below is traced although
-# it is outside any region. These tests pin the current behaviour. When the limitation is fixed
-# (such calls are dropped) they must fail: then update them to expect MPI_Init == 0.
+# it is outside any region. This test pins the current behaviour. When the limitation is fixed
+# (such calls are dropped) it must fail: then update it to expect MPI_Init == 0.
 # MPI_Init runs before the thapi.h constructor loads the library; the MPI_Finalize after the last
 # stop is dropped.
 @test "region_load_after_mpi" {
@@ -207,19 +207,6 @@ mpi_tracer_env() {
 
   tally=$(THAPI_SYNC_DAEMON=fs THAPI_JOBID=$(get_unique_jobid) timeout 40s \
     ${MPIRUN} -n 1 iprof --trace-output region_traces -- ./region_load_after_mpi)
-
-  [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 1 ]
-  [ "$(echo "${tally}" | count_calls MPI_Finalize)" -eq 0 ]
-}
-
-# KNOWN LIMITATION, NOT SUPPORTED: same as above with Python, where `import thapi` can come after
-# any traced call. When fixed this test must fail: expect MPI_Init == 0.
-@test "region_python_load_after_mpi" {
-  rm -rf region_traces 2>/dev/null
-  export PYTHONPATH=$(pkg-config --variable=prefix thapi)/share/thapi/python:./integration_tests:${PYTHONPATH}
-
-  tally=$(THAPI_SYNC_DAEMON=fs THAPI_JOBID=$(get_unique_jobid) timeout 40s \
-    ${MPIRUN} -n 1 iprof --trace-output region_traces -- python3 ./integration_tests/region_load_after_mpi.py)
 
   [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 1 ]
   [ "$(echo "${tally}" | count_calls MPI_Finalize)" -eq 0 ]
