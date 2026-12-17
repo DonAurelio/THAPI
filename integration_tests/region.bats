@@ -13,6 +13,10 @@ count_calls() {
   awk -F'|' -v name="$1" '{n = $1; gsub(/ /, "", n)} n == name {c = int($4)} END {print c + 0}'
 }
 
+count_processes() {
+  grep -oP '\d+(?= Processes)' || echo 0
+}
+
 iprof_region_mpi() {
   rm -rf region_traces 2>/dev/null
 
@@ -48,6 +52,27 @@ iprof_region_mpi() {
   [ "$(iprof_region_mpi 1 1 | count_calls Total)" -eq 1 ]
   # Variant 2: no start is ever called, so nothing is traced.
   [ "$(iprof_region_mpi 1 2 | count_calls Total)" -eq 0 ]
+}
+
+@test "region_mpi_np_2" {
+  # Variant 0: both ranks call start first, so each rank traces MPI_Comm_rank and MPI_Comm_size.
+  # Expected: 2 processes, 4 calls (2 per rank).
+  tally=$(iprof_region_mpi 2 0)
+  [ "$(echo "${tally}" | count_processes)" -eq 2 ]
+  [ "$(echo "${tally}" | count_calls Total)" -eq 4 ]
+
+  # Variant 1: only rank 0 calls start, after MPI_Comm_rank, so only its MPI_Comm_size is traced.
+  # Rank 1 never calls start, so none of its calls are traced.
+  # Expected: 1 process, 1 call.
+  tally=$(iprof_region_mpi 2 1)
+  [ "$(echo "${tally}" | count_processes)" -eq 1 ]
+  [ "$(echo "${tally}" | count_calls Total)" -eq 1 ]
+
+  # Variant 2: no rank calls start, so nothing is traced.
+  # Expected: 0 processes, 0 calls.
+  tally=$(iprof_region_mpi 2 2)
+  [ "$(echo "${tally}" | count_processes)" -eq 0 ]
+  [ "$(echo "${tally}" | count_calls Total)" -eq 0 ]
 }
 
 # KNOWN LIMITATION, NOT SUPPORTED: a traced call made before the region library is loaded is kept.
