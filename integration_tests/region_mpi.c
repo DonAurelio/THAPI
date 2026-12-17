@@ -1,15 +1,10 @@
 #include <mpi.h>
 #include <stdlib.h>
-
 #include <thapi.h>
 
 int main(int argc, char *argv[]) {
-  int variant = (argc > 1) ? atoi(argv[1]) : 0;
-
+  int variant = (argc > 1) ? atoi(argv[1]) : 0, rank, size;
   MPI_Init(&argc, &argv);
-
-  int rank, size;
-
   switch (variant) {
   case 0:
     thapi_start();
@@ -22,10 +17,7 @@ int main(int argc, char *argv[]) {
   default:
     break;
   }
-
   thapi_stop();
-
   MPI_Finalize();
-
   return 0;
 }

@@ -75,6 +75,17 @@ iprof_region_mpi() {
   [ "$(echo "${tally}" | count_calls Total)" -eq 0 ]
 }
 
+@test "region_mpi_without_library" {
+  # --no-region keeps the library out of LD_LIBRARY_PATH: start and stop do nothing and every
+  # call is traced.
+  # Expected: 4 calls, 1 each of MPI_Init, MPI_Comm_rank, MPI_Comm_size and MPI_Finalize.
+  tally=$(iprof_region_mpi 1 0 --no-region)
+  [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 1 ]
+  [ "$(echo "${tally}" | count_calls MPI_Comm_rank)" -eq 1 ]
+  [ "$(echo "${tally}" | count_calls MPI_Comm_size)" -eq 1 ]
+  [ "$(echo "${tally}" | count_calls MPI_Finalize)" -eq 1 ]
+}
+
 # KNOWN LIMITATION, NOT SUPPORTED: a traced call made before the region library is loaded is kept.
 # A process that has not seen a stop yet is traced in full, so MPI_Init below is traced although
 # it is outside any region. These tests pin the current behaviour. When the limitation is fixed
