@@ -155,12 +155,6 @@ def get_components(names)
     pg.sink_component_classes.each { |c| components_classes["sink.#{pg.name}.#{c.name}"] = c }
   end
 
-  # A graph cannot hold two components with the same name: strip_in (before
-  # aggreg) and strip_out (after aggreg) are instances of the same stripper class.
-  stripper = components_classes['filter.btx_stripper.stripper']
-  components_classes['filter.btx_stripper.strip_in']  = stripper
-  components_classes['filter.btx_stripper.strip_out'] = stripper
-
   names.flat_map do |name|
     case name
     when 'filter.intervals.interval'
@@ -206,7 +200,7 @@ def get_components(names)
   end
 end
 
-def get_and_add_components(graph, names, l_inputs, command)
+def get_and_add_components(graph, names, l_inputs)
   get_components(names).filter_map do |nc|
     name = nc.name
     comp = nc.comp
@@ -276,14 +270,8 @@ def get_and_add_components(graph, names, l_inputs, command)
                           ) })
     when 'filter.utils.muxer'
       graph.add(comp, name)
-    when 'filter.btx_stripper.strip_in'
-      # Only to_interval restricts the events (to the stripper's default allow list):
-      # aggreg and interval traces carry events the list does not know.
-      params = { 'region' => $options[:region] }
-      params['allow'] = '' unless command == 'to_interval'
-      graph.add(comp, 'strip_in', params: params)
-    when 'filter.btx_stripper.strip_out'
-      graph.add(comp, 'strip_out', params: { 'region' => false, 'allow' => '' })
+    when 'filter.btx_stripper.stripper'
+      graph.add(comp, 'stripper', params: { 'toggle' => $options[:toggle] })
     when 'filter.btx_aggreg.aggreg'
       graph.add(comp, 'aggreg',
                 params: { 'discard_metadata' => $options[:'discard-metadata'] })
@@ -350,19 +338,18 @@ def bt_graphs(inputs)
     muxer  = ($options[:muxer] || inputs.any? { |t| thapi_metadata(t)[:type] == 'lttng' }) ? ['filter.utils.muxer'] : []
     interv = ['filter.intervals.interval']
     aggreg = ['filter.btx_aggreg.aggreg']     # aggreg strips non-interval traces as a side effect.
-    strip_in  = ['filter.btx_stripper.strip_in']  # strips events outside the region, not allowed events, and empty streams and packets.
-    strip_out = ['filter.btx_stripper.strip_out'] # strips the empty streams and packets aggreg creates.
+    strip  = ['filter.btx_stripper.stripper']  # strips events outside the toggle window, not allowed events, and empty streams and packets.
     pretty = ['sink.text.rubypretty']
     tally  = ['sink.btx_tally.tally']
     tline  = ['sink.btx_timeline.timeline']
     fs     = ['sink.ctf.fs']
 
     {
-      'tally'       => ctf + muxer + interv + strip_in + aggreg + tally,
-      'timeline'    => ctf + muxer + interv + strip_in + tline,
+      'tally'       => ctf + muxer + interv + strip + aggreg + tally,
+      'timeline'    => ctf + muxer + interv + strip + tline,
       'trace'       => ctf + muxer + pretty,
-      'to_interval' => ctf + muxer + interv + strip_in + fs,
-      'to_aggreg'   => ctf + muxer + interv + strip_in + aggreg + strip_out + fs
+      'to_interval' => ctf + muxer + interv + strip + fs,
+      'to_aggreg'   => ctf + muxer + interv + strip + aggreg + fs
     }
   end
 end
@@ -382,7 +369,7 @@ def create_and_run_graph(command, graph_str, inputs)
 
   def no_gc(command, graph_str, inputs)
     graph = BT2::BTGraph.new
-    comp = get_and_add_components(graph, graph_str, inputs, command)
+    comp = get_and_add_components(graph, graph_str, inputs)
     connects(graph, comp)
 
     if $options[:debug]
@@ -437,7 +424,7 @@ class BabeltraceParserThapi < OptionParserWithDefaultAndValidation
     on('--archive SESSION-NAME')
     on('--archive-session-found-file-path PATH')
     on('--[no-]muxer')
-    on('--[no-]region', default: true)
+    on('--[no-]toggle', default: true)
     on('-v', '--version', 'Print the version string') do
       puts File.read(File.join(DATADIR, 'thapi_version'))
       exit

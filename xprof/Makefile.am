@@ -81,16 +81,16 @@ $(BTX_AGGREG_GENERATED) &: $(srcdir)/btx_interval_model.yaml $(srcdir)/btx_aggre
 $(BTX_STRIPPER_GENERATED) &: $(srcdir)/btx_stripper_model.yaml $(srcdir)/btx_stripper_params.yaml
 	$(METABABEL) -t FILTER -o btx_filter_stripper -p btx_stripper -c stripper --enable-callbacks on_downstream -u $(srcdir)/btx_stripper_model.yaml --params $(srcdir)/btx_stripper_params.yaml
 
-btx_region_tracepoints.h btx_region_tracepoints.c: btx_region_tracepoints.tp
-	$(LTTNG_GEN_TP) $< -o btx_region_tracepoints.c -o btx_region_tracepoints.h
+btx_toggle_tracepoints.h btx_toggle_tracepoints.c: btx_toggle_tracepoints.tp
+	$(LTTNG_GEN_TP) $< -o btx_toggle_tracepoints.c -o btx_toggle_tracepoints.h
 
 BUILT_SOURCES = \
 	$(BTX_TALLY_GENERATED) \
 	$(BTX_TIMELINE_GENERATED) \
 	$(BTX_AGGREG_GENERATED) \
 	$(BTX_STRIPPER_GENERATED) \
-	btx_region_tracepoints.h \
-	btx_region_tracepoints.c \
+	btx_toggle_tracepoints.h \
+	btx_toggle_tracepoints.c \
 	xprof_utils.hpp \
 	perfetto_pruned.pb.h \
 	perfetto_pruned.pb.cc
@@ -124,7 +124,7 @@ libthapi_demangle_la_CPPFLAGS = -I./
 libthapi_demangle_la_CXXFLAGS = $(AM_CXXFLAGS)
 libthapi_demangle_la_LIBADD = $(LLVM_DEMANGLE_LIBS)
 
-include_HEADERS = my_demangle.h thapi.h btx_region.h
+include_HEADERS = my_demangle.h thapi.h
 
 # Installed CLI filter around my_demangle(): mangled name per line on stdin,
 # demangled name per line on stdout. Handy for scripting and integration tests.
@@ -180,14 +180,13 @@ libXStripper_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BAB
 libXStripper_la_CXXFLAGS = $(AM_CXXFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
 libXStripper_la_LDFLAGS = $(BABELTRACE2_LIBS) -avoid-version -module
 
-# Application library of the region feature (thapi_start/thapi_stop), found at run time
-# through LD_LIBRARY_PATH.
-thapiregiondir = $(pkglibdir)/region
-thapiregion_LTLIBRARIES = libThapiRegion.la
-nodist_libThapiRegion_la_SOURCES = btx_region_tracepoints.h btx_region_tracepoints.c
-libThapiRegion_la_SOURCES = btx_region.c
-libThapiRegion_la_CFLAGS = -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-type-limits -Wno-sign-compare $(WERROR) -I$(top_builddir)/utils -I$(top_srcdir)/utils/include -I./ $(LTTNG_UST_CFLAGS)
-libThapiRegion_la_LDFLAGS = $(LTTNG_UST_LIBS) -avoid-version -module
+# Library of the toggle feature (_thapi_start/_thapi_stop), preloaded by iprof.
+thapitoggledir = $(pkglibdir)
+thapitoggle_LTLIBRARIES = libThapiToggle.la
+nodist_libThapiToggle_la_SOURCES = btx_toggle_tracepoints.h btx_toggle_tracepoints.c
+libThapiToggle_la_SOURCES = btx_toggle.c
+libThapiToggle_la_CFLAGS = -fPIC -Wall -Wextra -Wno-unused-parameter -Wno-type-limits -Wno-sign-compare $(WERROR) -I$(top_builddir)/utils -I$(top_srcdir)/utils/include -I./ $(LTTNG_UST_CFLAGS)
+libThapiToggle_la_LDFLAGS = $(LTTNG_UST_LIBS) -avoid-version -module
 
 thapipythondir = $(pkgdatadir)/python
 dist_thapipython_DATA = thapi.py
@@ -263,8 +262,7 @@ EXTRA_DIST = \
 	btx_stripper_params.yaml \
 	btx_stripper_model.yaml \
 	btx_stripper_callbacks.cpp \
-	btx_region_tracepoints.tp \
-	btx_region.h \
+	btx_toggle_tracepoints.tp \
 	thapi.h \
 	$(TRACE_COMMON)\
 	$(TRACE_OUT) \
@@ -276,8 +274,8 @@ CLEANFILES = \
 	xprof_utils.hpp \
 	perfetto_pruned.pb.h \
 	perfetto_pruned.pb.cc \
-	btx_region_tracepoints.h \
-	btx_region_tracepoints.c \
+	btx_toggle_tracepoints.h \
+	btx_toggle_tracepoints.c \
 	$(BTX_TIMELINE_GENERATED) \
 	$(BTX_TALLY_GENERATED) \
 	$(BTX_AGGREG_GENERATED) \
