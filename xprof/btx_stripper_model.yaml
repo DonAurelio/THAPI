@@ -3,7 +3,7 @@
   - :name: hostname
     :type: string
 :stream_classes:
-- :name: thapi_region
+- :name: thapi_toggle
   :default_clock_class: {}
   :packet_context_field_class:
     :type: structure
@@ -24,5 +24,5 @@
         :type: integer_signed
         :cast_type: int64_t
   :event_classes:
-  - :name: lttng_ust_region:start
-  - :name: lttng_ust_region:stop
+  - :name: lttng_ust_toggle:start
+  - :name: lttng_ust_toggle:stop

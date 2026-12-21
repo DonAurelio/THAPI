@@ -1,8 +1,13 @@
 #include <mpi.h>
 #include <stddef.h>
+#include <thapi.h>
 
-/* Must run before the thapi.h constructor, so it gets an explicit priority: lower numbers run
- * first and a constructor without one runs last. Without it the order would depend on the
- * compiler. */
+/* Priority 101 runs before the constructor of thapi.h, which loads the toggle library. */
 static void __attribute__((constructor(101))) early_init(void) { MPI_Init(NULL, NULL); }
 static void __attribute__((destructor)) early_fini(void) { MPI_Finalize(); }
+
+int main(void) {
+  thapi_start();
+  thapi_stop();
+  return 0;
+}

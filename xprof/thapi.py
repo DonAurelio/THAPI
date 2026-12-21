@@ -1,25 +1,18 @@
 import contextlib
 import ctypes
 
-__all__ = ["start", "stop", "region"]
+__all__ = ["start", "stop", "toggle"]
 
+# Found through LD_LIBRARY_PATH, which iprof sets; without it the calls do nothing.
 try:
-    _lib = ctypes.CDLL("libThapiRegion.so")
-    _start = _lib.thapi_start
-    _stop = _lib.thapi_stop
-except (OSError, AttributeError):
-    _start = _stop = None
-
-def start():
-    if _start:
-        _start()
-
-def stop():
-    if _stop:
-        _stop()
+    _lib = ctypes.CDLL("libThapiToggle.so")
+except OSError:
+    _lib = None
+start = getattr(_lib, "_thapi_start", lambda: None)
+stop = getattr(_lib, "_thapi_stop", lambda: None)
 
 @contextlib.contextmanager
-def region():
+def toggle():
     start()
     try:
         yield
