@@ -142,7 +142,7 @@ count_empty_streams() {
   # Expected: iprof succeeds, no empty stream is saved, and the tally and the replay show the 2 calls.
   iprof_toggle_mpi 1 0 "--toggle --analysis-output toggle_tally.txt"
   [ "$(count_empty_streams toggle_traces)" -eq 0 ]
-  [ "$(count_calls Total < toggle_tally.txt)" -eq 2 ]
+  [ "$(count_calls Total <toggle_tally.txt)" -eq 2 ]
   replay=$(iprof -r toggle_traces)
   [ "$(echo "${replay}" | count_calls Total)" -eq 2 ]
 }
