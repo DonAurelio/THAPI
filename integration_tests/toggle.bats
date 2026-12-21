@@ -122,3 +122,26 @@ iprof_toggle_mpi() {
   [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 0 ]
   [ "$(echo "${tally}" | count_calls MPI_Finalize)" -eq 0 ]
 }
+
+# aggreg creates its streams when it starts, even if no event reaches it, so the aggregated trace
+# saved by iprof can hold empty stream files. Replaying such a trace segfaults when every stream
+# file is empty. The prune component removes them, so this test fails without it.
+count_empty_streams() {
+  find "$1" -type f -name 'stream*' -empty | wc -l
+}
+
+@test "toggle_no_empty_streams" {
+  # No event in the window: aggreg gets nothing, its streams trace/stream and trace/stream-0 stay empty.
+  # Expected: the run succeeds, no empty stream is saved, and the replay succeeds with nothing to show.
+  tally=$(iprof_toggle_mpi 1 2)
+  [ "$(count_empty_streams toggle_traces)" -eq 0 ]
+  replay=$(iprof -r toggle_traces)
+  [ "$(echo "${replay}" | count_calls Total)" -eq 0 ]
+
+  # Events in the window: aggreg:* events go to trace/stream, but trace/stream-0 and trace-0/stream stay empty.
+  # Expected: no empty stream is saved, and the replay shows the 2 calls.
+  tally=$(iprof_toggle_mpi 1 0)
+  [ "$(count_empty_streams toggle_traces)" -eq 0 ]
+  replay=$(iprof -r toggle_traces)
+  [ "$(echo "${replay}" | count_calls Total)" -eq 2 ]
+}
