@@ -11,7 +11,6 @@ static inline void _thapi_call(const char *name) {
 }
 
 static inline void thapi_start(void) { _thapi_call("_thapi_start"); }
-
 static inline void thapi_stop(void) { _thapi_call("_thapi_stop"); }
 
 #endif
