@@ -3,8 +3,11 @@ import ctypes
 
 __all__ = ["start", "stop", "toggle"]
 
-# Looks the symbols up in the running process: only found when iprof preloads libThapiToggle.so.
-_lib = ctypes.CDLL(None)
+# Found through LD_LIBRARY_PATH, which iprof sets; without it the calls do nothing.
+try:
+    _lib = ctypes.CDLL("libThapiToggle.so")
+except OSError:
+    _lib = None
 start = getattr(_lib, "_thapi_start", lambda: None)
 stop = getattr(_lib, "_thapi_stop", lambda: None)
 

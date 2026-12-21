@@ -703,7 +703,7 @@ module LocalMaster
     opts = [trace_bt_prefix[:bt]]
     opts << "--output #{thapi_trace_dir_tmp}"
     opts << "--backends #{backends.join(',')}"
-    opts << '--toggle' if OPTIONS[:toggle]
+    opts << '--no-toggle' unless OPTIONS[:toggle]
     opts << '--no-discard-metadata' if trace_bt_prefix[:bt] == 'to_aggreg' && OPTIONS.include?(:'kernel-verbose')
 
     if OPTIONS[:archive]
@@ -852,10 +852,10 @@ module GlobalMaster
     babeltrace_exe = "#{BINDIR}/babeltrace_thapi"
     backends = OPTIONS[:backends].join(',')
 
-    toggle = OPTIONS[:toggle] ? ['--toggle'] : []
+    no_toggle = OPTIONS[:toggle] ? [] : ['--no-toggle']
 
     if OPTIONS.include?(:trace)
-      cmdnames = [babeltrace_exe, 'trace', '--restrict', '--context', '--backends', backends, *toggle, '--',
+      cmdnames = [babeltrace_exe, 'trace', '--restrict', '--context', '--backends', backends, *no_toggle, '--',
                   folder]
     elsif OPTIONS.include?(:timeline)
       # check if there are any timelines. we check in advance
@@ -864,7 +864,7 @@ module GlobalMaster
       files = Dir[folder + '/*/timeline_*.pftrace']
       cmdnames = if files.empty?
                    [babeltrace_exe, 'timeline', '--backends', backends, '--output-path', OPTIONS[:timeline],
-                    *toggle, '--', folder]
+                    *no_toggle, '--', folder]
                  else
                    warn("THAPI: Perfetto trace location: #{OPTIONS[:timeline]}")
                    # String because `>` is not a real command, and cannot be passed to popen
@@ -878,7 +878,7 @@ module GlobalMaster
       cmdnames << '--display_mode' << 'json' if OPTIONS.include?(:json)
       cmdnames << '--backends' << backends
       cmdnames << '--display' << 'extended' if OPTIONS.include?(:extended)
-      cmdnames += toggle
+      cmdnames += no_toggle
       cmdnames += ['--', folder]
     end
 
@@ -961,8 +961,8 @@ def all_env_tracers(usr_binary)
   # and run untraced. Block until registration completes instead.
   h['LTTNG_UST_REGISTER_TIMEOUT'] = -1
 
-  # thapi_start()/thapi_stop() call into libThapiToggle.so, which is preloaded.
-  h[%w[LD_PRELOAD prepend]] << File.join(PKGLIBDIR, 'libThapiToggle.so') if OPTIONS[:toggle]
+  # thapi_start()/thapi_stop() are found at run time in libThapiToggle.so.
+  h[%w[LD_LIBRARY_PATH prepend]] << File.join(PKGLIBDIR, 'toggle') if OPTIONS[:toggle]
 
   # Customization
   if OPTIONS[:'backend-names'].include?('ze')
@@ -1099,9 +1099,9 @@ if $thapi_launch || __FILE__ == $PROGRAM_NAME
             'Format: backend_name[:backend_level],...',
             default: ['mpi:3', 'omp:2', 'cl:1', 'ze:1', 'cuda:1', 'hip:1', 'cxi:4', 'itt:5', 'pytorch:6'])
   parser.on('--[no-]archive', 'Enable or disable archive support.', default: false)
-  parser.on('--toggle',
-            'Trace only between thapi_start() and thapi_stop() in the application. It preloads',
-            'libThapiToggle.so: an application that never calls thapi_start() is not traced.', default: false)
+  parser.on('--[no-]toggle',
+            'Enable or disable tracing only between thapi_start() and thapi_stop()',
+            'in the application. Without calls to them, everything is traced.', default: true)
 
   # Analysis
   parser.on('-r', '--replay [PATH]', 'Replay traces for post-mortem analysis.',

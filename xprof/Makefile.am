@@ -180,8 +180,8 @@ libXStripper_la_CFLAGS = $(AM_CFLAGS) -Wno-unused-parameter -fno-fast-math $(BAB
 libXStripper_la_CXXFLAGS = $(AM_CXXFLAGS) -Wno-unused-parameter -fno-fast-math $(BABELTRACE2_CFLAGS)
 libXStripper_la_LDFLAGS = $(BABELTRACE2_LIBS) -avoid-version -module
 
-# Library of the toggle feature (_thapi_start/_thapi_stop), preloaded by iprof.
-thapitoggledir = $(pkglibdir)
+# Library of the toggle feature (_thapi_start/_thapi_stop), found at run time through LD_LIBRARY_PATH.
+thapitoggledir = $(pkglibdir)/toggle
 thapitoggle_LTLIBRARIES = libThapiToggle.la
 nodist_libThapiToggle_la_SOURCES = btx_toggle_tracepoints.h btx_toggle_tracepoints.c
 libThapiToggle_la_SOURCES = btx_toggle.c
