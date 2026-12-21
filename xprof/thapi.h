@@ -2,21 +2,16 @@
 #define THAPI_H
 
 #include <dlfcn.h>
-#include <stddef.h>
 
-#ifndef RTLD_NOLOAD
-#define RTLD_NOLOAD 0x00004
+#ifndef RTLD_DEFAULT
+#define RTLD_DEFAULT ((void *)0)
 #endif
 
-/* Only finds the library when iprof has preloaded it; it is never loaded here. */
+/* Looks the symbol up in the running process: only found when iprof preloads libThapiToggle.so. */
 static inline void _thapi_call(const char *name) {
-  void *handle = dlopen("libThapiToggle.so", RTLD_LAZY | RTLD_NOLOAD);
-  if (!handle)
-    return;
-  void (*fn)(void) = (void (*)(void))dlsym(handle, name);
+  void (*fn)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, name);
   if (fn)
     fn();
-  dlclose(handle);
 }
 
 static inline void thapi_start(void) { _thapi_call("_thapi_start"); }

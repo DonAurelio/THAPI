@@ -20,7 +20,7 @@ count_processes() {
 iprof_toggle_mpi() {
   rm -rf toggle_traces 2>/dev/null
 
-  mpicc ${THAPI_INCFLAGS} ./integration_tests/toggle_mpi.c -o toggle_mpi
+  mpicc ${THAPI_INCFLAGS} ./integration_tests/toggle_mpi.c -o toggle_mpi || return 1
 
   THAPI_SYNC_DAEMON=fs THAPI_JOBID=$(get_unique_jobid) timeout 40s \
     ${MPIRUN} -n $1 iprof $3 --trace-output toggle_traces -- ./toggle_mpi $2
@@ -38,7 +38,7 @@ iprof_toggle_mpi() {
   toggle_events=$(echo "${raw}" | grep -o 'lttng_ust_toggle:[a-z_]*' | tr '\n' ' ')
   [ "$(echo "${toggle_events}" | wc -w)" -eq 3 ]
 
-  # In that order: the library constructor emits the first event, a stop, when thapi.h loads it.
+  # In that order: the preloaded library's constructor emits the first event, a stop, when the process starts.
   [ "${toggle_events}" = "lttng_ust_toggle:stop lttng_ust_toggle:start lttng_ust_toggle:stop " ]
 
   # That stop is also the first event of the whole raw trace, before any other event.
@@ -47,11 +47,17 @@ iprof_toggle_mpi() {
 
 @test "toggle_mpi_np_1" {
   # Variant 0: start comes first, so MPI_Comm_rank and MPI_Comm_size are traced.
-  [ "$(iprof_toggle_mpi 1 0 | count_calls Total)" -eq 2 ]
+  tally=$(iprof_toggle_mpi 1 0)
+  [ "$(echo "${tally}" | count_calls Total)" -eq 2 ]
   # Variant 1: rank 0 starts after MPI_Comm_rank, so only MPI_Comm_size is traced.
-  [ "$(iprof_toggle_mpi 1 1 | count_calls Total)" -eq 1 ]
+  tally=$(iprof_toggle_mpi 1 1)
+  [ "$(echo "${tally}" | count_calls Total)" -eq 1 ]
   # Variant 2: no start is ever called, so nothing is traced.
-  [ "$(iprof_toggle_mpi 1 2 | count_calls Total)" -eq 0 ]
+  tally=$(iprof_toggle_mpi 1 2)
+  [ "$(echo "${tally}" | count_calls Total)" -eq 0 ]
+  # Control: the same variant with --no-toggle traces MPI_Init, so the 0 above comes from the toggle.
+  tally=$(iprof_toggle_mpi 1 2 --no-toggle)
+  [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 1 ]
 }
 
 @test "toggle_mpi_np_2" {
@@ -73,6 +79,10 @@ iprof_toggle_mpi() {
   tally=$(iprof_toggle_mpi 2 2)
   [ "$(echo "${tally}" | count_processes)" -eq 0 ]
   [ "$(echo "${tally}" | count_calls Total)" -eq 0 ]
+  # Control: the same variant with --no-toggle traces MPI_Init on both ranks, so the 0 above
+  # comes from the toggle.
+  tally=$(iprof_toggle_mpi 2 2 --no-toggle)
+  [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 2 ]
 }
 
 @test "toggle_mpi_without_library" {
@@ -99,12 +109,9 @@ iprof_toggle_mpi() {
   [ "$(echo "${tally}" | count_calls MPI_Comm_size)" -eq 4 ]
 }
 
-# KNOWN LIMITATION, NOT SUPPORTED: a traced call made before the toggle library is loaded is kept.
-# A process that has not seen a stop yet is traced in full, so MPI_Init below is traced although
-# it is outside start and stop. This test pins the current behaviour. When the limitation is fixed
-# (such calls are dropped) it must fail: then update it to expect MPI_Init == 0.
-# MPI_Init runs before the toggle library emits its first stop; the MPI_Finalize after the last
-# stop is dropped.
+# Calls made by an executable constructor, such as the early MPI_Init below, run after the preloaded
+# library's constructor emitted the first stop, so they are outside the window and dropped.
+# The MPI_Finalize after the last stop is dropped too.
 @test "toggle_load_after_mpi" {
   rm -rf toggle_traces 2>/dev/null
   mpicc ${THAPI_INCFLAGS} ./integration_tests/toggle_load_after_mpi.c -o toggle_load_after_mpi
@@ -112,6 +119,6 @@ iprof_toggle_mpi() {
   tally=$(THAPI_SYNC_DAEMON=fs THAPI_JOBID=$(get_unique_jobid) timeout 40s \
     ${MPIRUN} -n 1 iprof --trace-output toggle_traces -- ./toggle_load_after_mpi)
 
-  [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 1 ]
+  [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 0 ]
   [ "$(echo "${tally}" | count_calls MPI_Finalize)" -eq 0 ]
 }

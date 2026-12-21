@@ -155,6 +155,12 @@ def get_components(names)
     pg.sink_component_classes.each { |c| components_classes["sink.#{pg.name}.#{c.name}"] = c }
   end
 
+  # A graph cannot hold two components with the same name: toggle (before
+  # aggreg) and prune (after aggreg) are instances of the same stripper class.
+  stripper = components_classes['filter.btx_stripper.stripper']
+  components_classes['filter.btx_stripper.toggle'] = stripper
+  components_classes['filter.btx_stripper.prune'] = stripper
+
   names.flat_map do |name|
     case name
     when 'filter.intervals.interval'
@@ -270,8 +276,10 @@ def get_and_add_components(graph, names, l_inputs)
                           ) })
     when 'filter.utils.muxer'
       graph.add(comp, name)
-    when 'filter.btx_stripper.stripper'
-      graph.add(comp, 'stripper', params: { 'toggle' => $options[:toggle] })
+    when 'filter.btx_stripper.toggle'
+      graph.add(comp, 'toggle', params: { 'toggle' => $options[:toggle] })
+    when 'filter.btx_stripper.prune'
+      graph.add(comp, 'prune', params: { 'toggle' => false, 'allow' => '' })
     when 'filter.btx_aggreg.aggreg'
       graph.add(comp, 'aggreg',
                 params: { 'discard_metadata' => $options[:'discard-metadata'] })
@@ -337,19 +345,29 @@ def bt_graphs(inputs)
 
     muxer  = ($options[:muxer] || inputs.any? { |t| thapi_metadata(t)[:type] == 'lttng' }) ? ['filter.utils.muxer'] : []
     interv = ['filter.intervals.interval']
-    aggreg = ['filter.btx_aggreg.aggreg']     # aggreg strips non-interval traces as a side effect.
-    strip  = ['filter.btx_stripper.stripper']  # strips events outside the toggle window, not allowed events, and empty streams and packets.
+    aggreg = ['filter.btx_aggreg.aggreg']
+    # strips events outside the toggle window, not allowed events, and empty streams and packets.
+    toggle = ['filter.btx_stripper.toggle']
+    # aggreg creates one empty stream per stream_class in btx_aggreg_model.yaml at initialization: interval_aggreg, and interval
+    # which are saved under trace/{stream,stream-0} with metadata indicating it is a valid trace. When the trace is being replied,
+    # the source indicates we are reading an empty trace and do not create output ports. Then, the first interval filter's input port
+    # attempts to connect to a non existing ouput port upstream and segfaults. This error do not take place when there is at least
+    # an event in the trace since there at least one output port created. 
+    #
+    # It is also surpirsing, we are not using trace/{stream,stream-0} at all, aggreg:* events if any are saved into "trace-0/stream".
+    # Until we fix this we need to place prune and avoid saving empty traces.
+    prune = ['filter.btx_stripper.prune'] # strips the empty streams and packets aggreg creates.
     pretty = ['sink.text.rubypretty']
     tally  = ['sink.btx_tally.tally']
     tline  = ['sink.btx_timeline.timeline']
     fs     = ['sink.ctf.fs']
 
     {
-      'tally'       => ctf + muxer + interv + strip + aggreg + tally,
-      'timeline'    => ctf + muxer + interv + strip + tline,
+      'tally'       => ctf + muxer + interv + toggle + aggreg + tally,
+      'timeline'    => ctf + muxer + interv + toggle + tline,
       'trace'       => ctf + muxer + pretty,
-      'to_interval' => ctf + muxer + interv + strip + fs,
-      'to_aggreg'   => ctf + muxer + interv + strip + aggreg + fs
+      'to_interval' => ctf + muxer + interv + toggle + fs,
+      'to_aggreg'   => ctf + muxer + interv + toggle + aggreg + prune + fs
     }
   end
 end
