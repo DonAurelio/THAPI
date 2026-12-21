@@ -1102,9 +1102,9 @@ if $thapi_launch || __FILE__ == $PROGRAM_NAME
             'Format: backend_name[:backend_level],...',
             default: ['mpi:3', 'omp:2', 'cl:1', 'ze:1', 'cuda:1', 'hip:1', 'cxi:4', 'itt:5', 'pytorch:6'])
   parser.on('--[no-]archive', 'Enable or disable archive support.', default: false)
-  parser.on('--[no-]toggle',
-            'Enable or disable tracing only between thapi_start() and thapi_stop()',
-            'in the application. Without calls to them, everything is traced.', default: true)
+  parser.on('--toggle',
+            'Trace only between thapi_start() and thapi_stop() in the application. It preloads',
+            'libThapiToggle.so: an application that never calls thapi_start() is not traced.', default: false)
 
   # Analysis
   parser.on('-r', '--replay [PATH]', 'Replay traces for post-mortem analysis.',

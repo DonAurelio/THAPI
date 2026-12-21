@@ -30,7 +30,7 @@ iprof_toggle_mpi() {
   rm -rf toggle_traces 2>/dev/null
 
   cc ${THAPI_INCFLAGS} ./integration_tests/toggle_api.c -o toggle_api
-  iprof --trace-output toggle_traces --no-analysis -- ./toggle_api
+  iprof --toggle --trace-output toggle_traces --no-analysis -- ./toggle_api
 
   raw=$(babeltrace2 ./toggle_traces)
 
@@ -47,49 +47,49 @@ iprof_toggle_mpi() {
 
 @test "toggle_mpi_np_1" {
   # Variant 0: start comes first, so MPI_Comm_rank and MPI_Comm_size are traced.
-  tally=$(iprof_toggle_mpi 1 0)
+  tally=$(iprof_toggle_mpi 1 0 --toggle)
   [ "$(echo "${tally}" | count_calls Total)" -eq 2 ]
   # Variant 1: rank 0 starts after MPI_Comm_rank, so only MPI_Comm_size is traced.
-  tally=$(iprof_toggle_mpi 1 1)
+  tally=$(iprof_toggle_mpi 1 1 --toggle)
   [ "$(echo "${tally}" | count_calls Total)" -eq 1 ]
   # Variant 2: no start is ever called, so nothing is traced.
-  tally=$(iprof_toggle_mpi 1 2)
+  tally=$(iprof_toggle_mpi 1 2 --toggle)
   [ "$(echo "${tally}" | count_calls Total)" -eq 0 ]
-  # Control: the same variant with --no-toggle traces MPI_Init, so the 0 above comes from the toggle.
-  tally=$(iprof_toggle_mpi 1 2 --no-toggle)
+  # Control: the same variant without --toggle traces MPI_Init, so the 0 above comes from the toggle.
+  tally=$(iprof_toggle_mpi 1 2)
   [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 1 ]
 }
 
 @test "toggle_mpi_np_2" {
   # Variant 0: both ranks call start first, so each rank traces MPI_Comm_rank and MPI_Comm_size.
   # Expected: 2 processes, 4 calls (2 per rank).
-  tally=$(iprof_toggle_mpi 2 0)
+  tally=$(iprof_toggle_mpi 2 0 --toggle)
   [ "$(echo "${tally}" | count_processes)" -eq 2 ]
   [ "$(echo "${tally}" | count_calls Total)" -eq 4 ]
 
   # Variant 1: only rank 0 calls start, after MPI_Comm_rank, so only its MPI_Comm_size is traced.
   # Rank 1 never calls start, so none of its calls are traced.
   # Expected: 1 process, 1 call.
-  tally=$(iprof_toggle_mpi 2 1)
+  tally=$(iprof_toggle_mpi 2 1 --toggle)
   [ "$(echo "${tally}" | count_processes)" -eq 1 ]
   [ "$(echo "${tally}" | count_calls Total)" -eq 1 ]
 
   # Variant 2: no rank calls start, so nothing is traced.
   # Expected: 0 processes, 0 calls.
-  tally=$(iprof_toggle_mpi 2 2)
+  tally=$(iprof_toggle_mpi 2 2 --toggle)
   [ "$(echo "${tally}" | count_processes)" -eq 0 ]
   [ "$(echo "${tally}" | count_calls Total)" -eq 0 ]
-  # Control: the same variant with --no-toggle traces MPI_Init on both ranks, so the 0 above
+  # Control: the same variant without --toggle traces MPI_Init on both ranks, so the 0 above
   # comes from the toggle.
-  tally=$(iprof_toggle_mpi 2 2 --no-toggle)
+  tally=$(iprof_toggle_mpi 2 2)
   [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 2 ]
 }
 
 @test "toggle_mpi_without_library" {
-  # --no-toggle keeps the library out of LD_PRELOAD: start and stop do nothing and every
+  # Without --toggle the library is not in LD_PRELOAD: start and stop do nothing and every
   # call is traced.
   # Expected: 4 calls, 1 each of MPI_Init, MPI_Comm_rank, MPI_Comm_size and MPI_Finalize.
-  tally=$(iprof_toggle_mpi 1 0 --no-toggle)
+  tally=$(iprof_toggle_mpi 1 0)
   [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 1 ]
   [ "$(echo "${tally}" | count_calls MPI_Comm_rank)" -eq 1 ]
   [ "$(echo "${tally}" | count_calls MPI_Comm_size)" -eq 1 ]
@@ -104,7 +104,7 @@ iprof_toggle_mpi() {
   mpicc ${THAPI_INCFLAGS} -fopenmp ./integration_tests/toggle_threads.c -o toggle_threads
 
   tally=$(THAPI_SYNC_DAEMON=fs THAPI_JOBID=$(get_unique_jobid) timeout 40s \
-    ${MPIRUN} -n 1 iprof --trace-output toggle_traces -- ./toggle_threads)
+    ${MPIRUN} -n 1 iprof --toggle --trace-output toggle_traces -- ./toggle_threads)
 
   [ "$(echo "${tally}" | count_calls MPI_Comm_size)" -eq 4 ]
 }
@@ -117,7 +117,7 @@ iprof_toggle_mpi() {
   mpicc ${THAPI_INCFLAGS} ./integration_tests/toggle_load_after_mpi.c -o toggle_load_after_mpi
 
   tally=$(THAPI_SYNC_DAEMON=fs THAPI_JOBID=$(get_unique_jobid) timeout 40s \
-    ${MPIRUN} -n 1 iprof --trace-output toggle_traces -- ./toggle_load_after_mpi)
+    ${MPIRUN} -n 1 iprof --toggle --trace-output toggle_traces -- ./toggle_load_after_mpi)
 
   [ "$(echo "${tally}" | count_calls MPI_Init)" -eq 0 ]
   [ "$(echo "${tally}" | count_calls MPI_Finalize)" -eq 0 ]
@@ -133,14 +133,14 @@ count_empty_streams() {
 @test "toggle_no_empty_streams" {
   # No event in the window: aggreg gets nothing, its streams trace/stream and trace/stream-0 stay empty.
   # Expected: the run succeeds, no empty stream is saved, and the replay succeeds with nothing to show.
-  tally=$(iprof_toggle_mpi 1 2)
+  tally=$(iprof_toggle_mpi 1 2 --toggle)
   [ "$(count_empty_streams toggle_traces)" -eq 0 ]
   replay=$(iprof -r toggle_traces)
   [ "$(echo "${replay}" | count_calls Total)" -eq 0 ]
 
   # Events in the window: aggreg:* events go to trace/stream, but trace/stream-0 and trace-0/stream stay empty.
   # Expected: no empty stream is saved, and the replay shows the 2 calls.
-  tally=$(iprof_toggle_mpi 1 0)
+  tally=$(iprof_toggle_mpi 1 0 --toggle)
   [ "$(count_empty_streams toggle_traces)" -eq 0 ]
   replay=$(iprof -r toggle_traces)
   [ "$(echo "${replay}" | count_calls Total)" -eq 2 ]
