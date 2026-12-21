@@ -703,7 +703,7 @@ module LocalMaster
     opts = [trace_bt_prefix[:bt]]
     opts << "--output #{thapi_trace_dir_tmp}"
     opts << "--backends #{backends.join(',')}"
-    opts << '--no-toggle' unless OPTIONS[:toggle]
+    opts << '--toggle' if OPTIONS[:toggle]
     opts << '--no-discard-metadata' if trace_bt_prefix[:bt] == 'to_aggreg' && OPTIONS.include?(:'kernel-verbose')
 
     if OPTIONS[:archive]
@@ -852,10 +852,10 @@ module GlobalMaster
     babeltrace_exe = "#{BINDIR}/babeltrace_thapi"
     backends = OPTIONS[:backends].join(',')
 
-    no_toggle = OPTIONS[:toggle] ? [] : ['--no-toggle']
+    toggle = OPTIONS[:toggle] ? ['--toggle'] : []
 
     if OPTIONS.include?(:trace)
-      cmdnames = [babeltrace_exe, 'trace', '--restrict', '--context', '--backends', backends, *no_toggle, '--',
+      cmdnames = [babeltrace_exe, 'trace', '--restrict', '--context', '--backends', backends, *toggle, '--',
                   folder]
     elsif OPTIONS.include?(:timeline)
       # check if there are any timelines. we check in advance
@@ -864,7 +864,7 @@ module GlobalMaster
       files = Dir[folder + '/*/timeline_*.pftrace']
       cmdnames = if files.empty?
                    [babeltrace_exe, 'timeline', '--backends', backends, '--output-path', OPTIONS[:timeline],
-                    *no_toggle, '--', folder]
+                    *toggle, '--', folder]
                  else
                    warn("THAPI: Perfetto trace location: #{OPTIONS[:timeline]}")
                    # String because `>` is not a real command, and cannot be passed to popen
@@ -878,7 +878,7 @@ module GlobalMaster
       cmdnames << '--display_mode' << 'json' if OPTIONS.include?(:json)
       cmdnames << '--backends' << backends
       cmdnames << '--display' << 'extended' if OPTIONS.include?(:extended)
-      cmdnames += no_toggle
+      cmdnames += toggle
       cmdnames += ['--', folder]
     end
 

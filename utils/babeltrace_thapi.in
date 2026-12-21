@@ -442,7 +442,7 @@ class BabeltraceParserThapi < OptionParserWithDefaultAndValidation
     on('--archive SESSION-NAME')
     on('--archive-session-found-file-path PATH')
     on('--[no-]muxer')
-    on('--[no-]toggle', default: true)
+    on('--toggle', default: false)
     on('-v', '--version', 'Print the version string') do
       puts File.read(File.join(DATADIR, 'thapi_version'))
       exit
